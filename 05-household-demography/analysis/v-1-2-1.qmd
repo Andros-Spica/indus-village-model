@@ -569,7 +569,7 @@ if (EXPORT_FIGURES) {
 
 ```{r} 
 #| label: regulation_dynamics_rr_mean_cv_plot_display 
-#| fig.cap: "Distribution of mean and CV of population pressure across density regulation regimes and residence rules, for the trajectories sampled."
+#| fig.cap: "Distribution of mean and coefficient of variation (CV) of population pressure across density regulation regimes and residence rules, for the trajectories sampled. The CV boundary is an operational way to distinguish more from less variable trajectories. Crossing it does not, by itself, establish periodic oscillation."
 plotName = paste0("plots/v121_regulation_dynamics_rr_mean_cv.png")
 
 knitr::include_graphics(plotName)

@@ -19,7 +19,7 @@ MODEL_VERSION <- "v1.4.2"
 EXPORT_FIGURES <- TRUE
 REMAKE_RF <- FALSE
 REMAKE_DP <- FALSE
-REMAKE_TRAJECTORY_PLOTS <- FALSE
+REMAKE_TRAJECTORY_PLOTS <- TRUE
 ```
 
 Load libraries, sources and set ggplot theme for the notebook.
@@ -156,77 +156,69 @@ if (!file.exists(file_name))
 }
 ```
 
+Load large trajectory data from sweep experiments using a temporary cache:
+
 ```{r}
-#| label: preprocessing_trajectories_labour_demand_per_capita
-rm(sampled_trajectories)
-file_name <- "data/v142_trajectories_labour_demand_per_capita.RData"
-if (!file.exists(file_name))
-{
-  sampled_trajectories_labour_demand_per_capita <- load_trajectories(
-    MODEL_VERSION,
-    suffix = "labour-demand-per-capita",
-    ignored_variables = c("womenAgeStructure", "menAgeStructure"),
-    step_start = 1,
-    step_end = 182500 # max-iterations is 500 years or 182500 days; cut down this number to save RAM
-  ) |>
-    preprocess_simdata(
-      model_version = MODEL_VERSION,
-      full_trajectory = TRUE,
-      trajectory_id_vars = c("run_number")
-    ) |>
-    compute_density_metrics(
-      burn_in_fraction = burn_in_fraction
-    ) |>
-    classify_regulation_regimes(
-      overshoot_magnitude_threshold = overshoot_magnitude_threshold,
-      overshoot_time_threshold = overshoot_time_threshold,
-      oscillatory_threshold = oscillatory_threshold,
-      stress_threshold = stress_threshold
-    )
-  
-  save_trajectories(
-    sampled_trajectories_labour_demand_per_capita,
-    model_version = MODEL_VERSION,
-    suffix = "labour_demand_per_capita"
+#| label: build_cache_function
+
+build_cache <- function(cache_file, scratch_parent = tempdir(),
+                           input_file) {
+  input <- file.path(
+    "simdata/v1.4.2",
+    input_file
   )
+
+  run_dir <- tempfile("v142-sweep-", tmpdir = scratch_parent)
+  if (!dir.create(run_dir)) stop("Cannot create scratch directory: ", run_dir)
+  on.exit(unlink(run_dir, recursive = TRUE), add = TRUE)
+
+  files <- split_trajectory_runs(input, run_dir)
+  parts <- lapply(files, summarise_v142_sweep_run,
+                  parameter_names = names(parameter_ranges_v142))
+
+  result <- lapply(names(parts[[1L]]), function(key) {
+    data.table::rbindlist(lapply(parts, `[[`, key), use.names = TRUE)
+  })
+  names(result) <- names(parts[[1L]])
+
+  stopifnot(!anyDuplicated(result$endpoints$run_unique_id))
+
+  tmp_cache <- tempfile(tmpdir = dirname(cache_file), fileext = ".rds")
+  on.exit(unlink(tmp_cache), add = TRUE)
+  saveRDS(result, tmp_cache)
+  if (!file.rename(tmp_cache, cache_file)) stop("Could not save ", cache_file)
+}
+```
+
+```{r}
+#| label: preprocessing_trajectories_labour_demand_per_capita_v1
+
+cache_v1 <- "data/v142_trajectories_labour_demand_per_capita_v1_compact.rds"
+
+if (!file.exists(cache_v1)) {
+  build_cache(cache_v1, scratch_parent = "simdata/v1.4.2/temp/",
+                 input_file = paste0(
+      "household-demography-daily-main_density-K-demand-supply ",
+      "exp-trajectories-labour-demand-per-capita-table.csv.gz"
+    ))
 }
 ```
 
 ```{r}
 #| label: preprocessing_trajectories_labour_demand_per_capita_v2
-rm(sampled_trajectories, sampled_trajectories_labour_demand_per_capita)
-file_name <- "data/v142_trajectories_labour_demand_per_capita_v2.RData"
-if (!file.exists(file_name))
-{
-  sampled_trajectories_labour_demand_per_capita_v2 <- load_trajectories(
-    MODEL_VERSION,
-    suffix = "labour-demand-per-capita-v2",
-    ignored_variables = c("womenAgeStructure", "menAgeStructure"),
-    step_start = 1,
-    step_end = 182500 # max-iterations is 500 years or 182500 days; cut down this number to save RAM
-  ) |>
-    preprocess_simdata(
-      model_version = MODEL_VERSION,
-      full_trajectory = TRUE,
-      trajectory_id_vars = c("run_number")
-    ) |>
-    compute_density_metrics(
-      burn_in_fraction = burn_in_fraction
-    ) |>
-    classify_regulation_regimes(
-      overshoot_magnitude_threshold = overshoot_magnitude_threshold,
-      overshoot_time_threshold = overshoot_time_threshold,
-      oscillatory_threshold = oscillatory_threshold,
-      stress_threshold = stress_threshold
-    )
-  
-  save_trajectories(
-    sampled_trajectories_labour_demand_per_capita_v2,
-    model_version = MODEL_VERSION,
-    suffix = "labour_demand_per_capita_v2"
-  )
+
+cache_v2 <- "data/v142_trajectories_labour_demand_per_capita_v2_compact.rds"
+
+if (!file.exists(cache_v2)) {
+  build_cache(cache_v2, scratch_parent = "simdata/v1.4.2/temp/",
+              input_file = paste0(
+      "household-demography-daily-main_density-K-demand-supply ",
+      "exp-trajectories-labour-demand-per-capita-v2-table.csv.gz"
+    ))
 }
 ```
+
+NOTE: Cache build uses preprocessing variables implicitly.
 
 A particularity in processing the data with age-weighted variables is that we need to use (or compute) the total carrying capacity demand (`carrying_capacity_demand`) and use it to calculate `pressure` instead of using `totalIndividuals` directly (i.e., `pressure = carrying_capacity_demand / carrying_capacity_effective`). Although this variable can be exported through NetLogo's Behavior Space, it was not specified for all massive Sobol sampled experiments, so it is necessary to calculate it using `womenAgeStructure` and `menAgeStructure` (see "library/density/compute_carrying_capacity_demand.R").
 
@@ -827,7 +819,7 @@ When labour supply is insufficient, effective carrying capacity falls below the 
 
 At the same time, populations can persist while effective capacity remains partially constrained. Labour limitation therefore does not operate simply as a binary sufficiency test: it continuously changes the ecological denominator against which demographic demand is evaluated.
 
-The reference trajectory ensemble represents a relatively labour-sufficient part of this behavioural space. Its labour ratios remain above unity through most of the simulation, allowing `laboured_share` to remain close to one and effective carrying capacity to approach its nominal environmental maximum. Across the global exploration, however, viable states also occur under sustained partial labour limitation.
+The reference trajectory ensemble represents a relatively labour-sufficient part of this behavioural space. Its labour ratios remain above unity through most of the simulation, allowing `laboured_share` to remain close to one and effective carrying capacity to approach its nominal environmental maximum. Across the global exploration, however, viable states also occur under partial labour limitation at the observed endpoint.
 
 ### Density regulation dynamics
 
@@ -895,13 +887,15 @@ if (EXPORT_FIGURES) {
 
 ```{r} 
 #| label: regulation_dynamics_rr_mean_cv_plot_display 
-#| fig.cap: "Distribution of mean and CV of population pressure across density regulation regimes and residence rules, for the trajectories sampled."
+#| fig.cap: "Distribution of mean and coefficient of variation (CV) of population pressure across density regulation regimes and residence rules, for the trajectories sampled. The CV boundary is an operational way to distinguish more from less variable trajectories. Crossing it does not, by itself, establish periodic oscillation."
 plotName = paste0("plots/v142_regulation_dynamics_rr_mean_cv.png")
 
 knitr::include_graphics(plotName)
 ```
 
-All sampled trajectories are classified as Stress-prone under the reference configuration. Their late-run mean pressures lie within a narrow high-pressure range, while coefficients of variation remain extremely low. The daily trajectories therefore represent stable regulation under sustained demographic-ecological pressure rather than oscillatory or unstable behaviour.
+Under the reference configuration, both residence rules produced two trajectory regimes. The matrilocal–matrilineal sample contained 32 stress-prone and 18 overshoot-prone runs, compared with 34 and 16, respectively, in the patrilocal–patrilineal sample. Late-run mean pressure was above 0.5 and below 1 in both groups. The distinction arose from temporal variability: the coefficient of variation of late-run pressure fell on either side of the 0.05 classification boundary. The two residence rules therefore produced similar proportions in each regime, although individual runs differed in how much pressure fluctuated around its late-run mean.
+
+“Overshoot-prone” describes a trajectory regime. A run can receive this label while its mean pressure remains below effective capacity. The end-state label “Overshooting” has a different interpretation: demand exceeded effective capacity on the final observed day (\(p>1\)).
 
 Residence rule has little effect on this regulatory regime. Matrilocal-matrilineal and patrilocal-patrilineal trajectories occupy almost the same region of mean-pressure and variability space, reinforcing the similarity already visible in their population trajectories.
 
@@ -1098,9 +1092,9 @@ knitr::kable(
 )
 ```
 
-Residence rule produces a small but consistent difference in age structure. Matrilocal-matrilineal populations are older and contain smaller juvenile shares across all Coale-Demeny regions, yielding an overall effect of \(d=0.31\). Regional mortality families introduce comparatively modest variation within each residence system.
+Residence rule produces a small but consistent difference in age structure. Matrilocal-matrilineal populations are older and contain smaller juvenile shares across all Coale-Demeny regions, yielding an overall effect of \(d=0.29\). Regional mortality families introduce comparatively modest variation within each residence system.
 
-The association between pressure regime and median age is also residence dependent. The contrast is small under matrilocal-matrilineal residence (\(d=-0.29\)) but medium under patrilocal-patrilineal residence (\(d=-0.67\)). High-pressure populations are therefore younger under both systems, but demographic composition separates more strongly across pressure regimes under patrilocal-patrilineal organisation.
+The association between pressure regime and median age is also residence dependent. The contrast is small under matrilocal-matrilineal residence (\(d=-0.31\)) but medium under patrilocal-patrilineal residence (\(d=-0.57\)). High-pressure populations are therefore younger under both systems, but demographic composition separates more strongly across pressure regimes under patrilocal-patrilineal organisation.
 
 These results support an interaction between residence organisation and demographic regulation, but not a simple ranking of demographic stability. Residence rule affects how age structure is distributed among surviving pressure regimes more clearly than it affects aggregate viability by itself.
 
@@ -1405,9 +1399,114 @@ knitr::include_graphics(plotName)
 
 `density_effect_scaling_factor` remains another major control, determining how strongly a given level of pressure is translated into additional mortality. The two parameters therefore operate at different stages of the feedback: labour demand helps determine the effective capacity against which demographic demand is evaluated, while density scaling determines the demographic penalty associated with the resulting pressure.
 
+It is noteworthy that the two are essentially tied under matrilocal-matrilineal (34.08 and 34.06), and that their order reverses when considering only those endstates reaching `max_iterations` before hitting the `max_population` limit (see *Labour-demand sweep experiment* > *How representative is final-day pressure?*). Under patrilocal-patrilineal, Labour demand ranks first in both fits.
+
 Nominal carrying capacity, initial age structure, fertility and union schedules, and postpartum amenorrhoea provide additional variation because they affect either the environmental maximum, the demand generated by the population, or the age-specific labour available to realise that maximum.
 
 Population pressure in v1.4.2 is thus a genuinely coupled demand-supply response. High pressure can emerge from high age-weighted consumption, restricted labour-mediated capacity, or their interaction.
+
+#### Sensitivity of pressure results to the stopping condition
+
+Show which observations contribute to the comparison:
+
+```{r}
+#| label: pressure_stopping_condition_summary
+#| tbl-cap: "End-state pressure among non-extinct populations, by residence rule and stopping condition."
+
+horizon_stop <- "ticks = max-iterations-in-days"
+ceiling_stop <- "totalIndividuals > max-population"
+
+pressure_endpoints <- endstates |>
+  filter(survival != "Extinction")
+
+stopifnot(
+  all(pressure_endpoints$stopCondition %in% c(horizon_stop, ceiling_stop)),
+  all(pressure_endpoints$max_iterations == 500),
+  all(is.finite(pressure_endpoints$pressure))
+)
+
+pressure_endpoints |>
+  mutate(
+    endpoint = if_else(stopCondition == horizon_stop,
+                       "Reached year 500", "Crossed 5,000 individuals"),
+    elapsed_years = step / year_length_in_days
+  ) |>
+  group_by(residence_rule, endpoint) |>
+  summarise(
+    runs = n(),
+    median_year = median(elapsed_years),
+    median_pressure = median(pressure),
+    pressure_q25 = quantile(pressure, 0.25),
+    pressure_q75 = quantile(pressure, 0.75),
+    .groups = "drop"
+  ) |>
+  knitr::kable(digits = 3)
+```
+
+Fit only the two year-500 pressure forests:
+
+```{r}
+#| label: pressure_rf_year500
+
+horizon_endstates <- pressure_endpoints |>
+  filter(stopCondition == horizon_stop)
+
+horizon_sensitivity <- prepare_sensitivity_data_by_residence_rule(
+  endstates = horizon_endstates,
+  response_variables = response_variables,
+  parameter_metadata = parameter_metadata
+)
+
+other_responses <- setdiff(response_variables, "pressure")
+
+rf_pressure_year500 <- lapply(horizon_sensitivity, function(dt) {
+  pressure_data <- dt |>
+    select(-all_of(c(other_responses, "residence_rule", "model_version")))
+
+  fit_random_forest(
+    df = pressure_data,
+    response_variable = "pressure",
+    SEED = 123
+  )
+})
+```
+
+Compare parameter ranks within each residence rule:
+
+```{r}
+#| label: pressure_rf_year500_rank_comparison
+#| tbl-cap: "Pressure predictor rankings for all non-extinct endpoints and for year-500 endpoints."
+
+rank_pressure <- function(fit) {
+  extract_importance(fit) |>
+    transmute(
+      parameter,
+      importance = `%IncMSE`,
+      rank = min_rank(desc(importance))
+    )
+}
+
+pressure_rank_comparison <- bind_rows(lapply(c("matri", "patri"), function(rule) {
+  inner_join(
+    rank_pressure(rf_models$pressure[[rule]]),
+    rank_pressure(rf_pressure_year500[[rule]]),
+    by = "parameter",
+    suffix = c("_all", "_year500")
+  ) |>
+    mutate(residence_rule = rule, .before = 1)
+}))
+
+pressure_rank_comparison |>
+  filter(rank_all <= 5 | rank_year500 <= 5) |>
+  arrange(residence_rule, rank_year500, rank_all) |>
+  select(residence_rule, parameter, rank_all, rank_year500,
+         importance_all, importance_year500) |>
+  knitr::kable(digits = 2)
+```
+
+Runs that crossed the 5,000-person ceiling accounted for 37.4% of non-extinct endpoints under matrilocal–matrilineal residence and 38.3% under patrilocal–patrilineal residence. Median time to the ceiling was 184 and 138 years, respectively. At ceiling crossing, median pressure was 0.578 and 0.583, compared with 0.497 and 0.525 among populations that reached year 500. The interquartile ranges overlapped under both residence rules.
+
+Restricting the analysis to year-500 endpoints preserved the importance of labour demand under both residence rules. Under matrilocal–matrilineal residence, labour demand and density-effect scaling shared the two highest ranks, with nearly identical permutation importance in both fits. Under patrilocal–patrilineal residence, labour demand remained the highest-ranked predictor, while density-effect scaling fell from second to fifth, behind the upper bound on initial household age, nominal carrying capacity and fertility peak age. Thus, the association between labour requirements and terminal pressure was robust to endpoint selection, whereas the relative importance of density-dependent mortality was more sensitive to that selection under patrilocal–patrilineal residence.
 
 #### Median age
 
@@ -2880,27 +2979,26 @@ Labour demand per capita, despite dominating extinction and population pressure,
 
 ## Labour-demand sweep experiment
 
-To better isolate the effect of labour demand per capita, an additional targeted experiment was conducted in which this parameter was varied while all others were held constant. Unlike the Sobol exploration, this threshold experiment was designed specifically to identify viability boundaries under changing labour requirements.
+We varied labour demand per capita from 0.01 to 0.60 under two baseline mortality schedules, holding the other demographic and environmental settings fixed. Each combination of labour requirement, mortality level and residence rule was run with 20 seeds. We used the sweeps to ask when higher labour requirements reduced survival and, among runs reaching year 500, how closely final-day pressure represented mean daily pressure over years 251–500.
+
+### Higher baseline mortality (Coale-Demeny level = 8)
 
 Simulations using the same parameter configuration, except `residence-rule`, and varying `labour_demand_per_capita` and `SEED`.
 
 ```{r}
-#| label: trajectories_labour_demand_per_capita_load
-rm(sampled_trajectories, sampled_trajectories_labour_demand_per_capita_v2)
-invisible(gc())
-sampled_trajectories_labour_demand_per_capita <- readRDS("data/v142_trajectories_labour_demand_per_capita.RData")
+#| label: trajectories_labour_demand_per_capita_v1_load
+#rm(sampled_trajectories, sweep_v2)
+#invisible(gc())
+sweep_v1 <- readRDS(cache_v1)
 ```
 
 ```{r} 
-#| label: trajectories_params_labour_demand_per_capita_display
-#| fig.cap: "Parameter configuration for the population trajectories sampled across different labour demand per capita."
-knitr::kable(sampled_trajectories_labour_demand_per_capita |>
-               group_by(run_unique_id) |>
-               filter(row_number() %% 10 == 1) |>
-               ungroup() |>
+#| label: trajectories_params_labour_demand_per_capita_v1_display
+#| fig.cap: "Parameter configuration for the population trajectories sampled across different labour demand per capita (cdmlt_level = 8)."
+knitr::kable(sweep_v1$parameters |>
                mutate(
                  max_iterations_in_days = max_iterations * year_length_in_days,
-                 max_iterations_in_days_cut = max(step)
+                 max_iterations_in_days_cut = max(sweep_v1$endpoints$step)
                ) |>
                select(all_of(c("max_iterations",
                                "max_iterations_in_days",
@@ -2918,16 +3016,13 @@ knitr::kable(sampled_trajectories_labour_demand_per_capita |>
 ```
 
 ```{r} 
-#| label: trajectories_labour_demand_per_capita
-#| fig.cap: "Population trajectories across different labour demand per capita, faceted by residence rule."
+#| label: trajectories_labour_demand_per_capita_v1
+#| fig.cap: "Population trajectories across different labour demand per capita, faceted by residence rule (cdmlt_level = 8)."
 if (REMAKE_TRAJECTORY_PLOTS)
 {
-  log_max_population <- ceiling(max(sampled_trajectories_labour_demand_per_capita$log_totalIndividuals))
+  #log_max_population <- ceiling(max(sampled_trajectories_labour_demand_per_capita_v2$log_totalIndividuals))
   
-  pop_trajectories_plot <- sampled_trajectories_labour_demand_per_capita |>
-    group_by(run_unique_id) |>
-    filter(row_number() %% 10 == 1) |>
-    ungroup() |>
+  pop_trajectories_plot <- sweep_v1$plot_data |>
     mutate(
       labour_demand_per_capita = factor(as.character(labour_demand_per_capita))
     ) |>
@@ -2955,19 +3050,19 @@ if (REMAKE_TRAJECTORY_PLOTS)
     )
   pop_trajectories_plot
 } else {
-  plotName = paste0("plots/v142_pop_trajectories_labour_demand_per_capita.png")
+  plotName = paste0("plots/v142_pop_trajectories_labour_demand_per_capita_v1.png")
 
   knitr::include_graphics(plotName)
 }
 ```
 
 ```{r}
-#| label: trajectories_labour_demand_per_capita_export
+#| label: trajectories_labour_demand_per_capita_v1_export
 #| echo: false
 if (EXPORT_FIGURES & REMAKE_TRAJECTORY_PLOTS) {
   export_figure(
     pop_trajectories_plot,
-    "v142_pop_trajectories_labour_demand_per_capita",
+    "v142_pop_trajectories_labour_demand_per_capita_v1",
     height = 10
   )
 }
@@ -2975,24 +3070,14 @@ rm(pop_trajectories_plot)
 ```
 
 ```{r}
-#| label: trajectories_labour_demand_per_capita_survival_pressure_plot
-#| fig.cap: ""
+#| label: trajectories_labour_demand_per_capita_v1_survival_plot
+#| fig.cap: "Survivalship across different labour demand per capita, grouped by residence rule (cdmlt_level = 8)."
 # collapse trajectories into endstates (one row per run)
 if (REMAKE_TRAJECTORY_PLOTS)
 {
-  survival_by_labour_demand <- sampled_trajectories_labour_demand_per_capita |>
-    group_by(run_unique_id) |>
-    filter(row_number() %% 10 == 1) |>
-    ungroup() |>
-    group_by(
-      run_unique_id,
-      residence_rule,
-      labour_demand_per_capita
-    ) |>
-    slice_tail(n = 1) |>
-    ungroup() |>
+  survival_by_labour_demand <- sweep_v1$endpoints |>
     mutate(
-      survived = totalIndividuals > 0
+      survived = terminal_population > 0
     ) |>
     group_by(
       residence_rule,
@@ -3048,31 +3133,28 @@ if (REMAKE_TRAJECTORY_PLOTS)
     )
   survival_threshold_plot
 } else {
-  plotName = paste0("plots/v142_trajectories_labour_demand_per_capita_survival_pressure.png")
+  plotName = paste0("plots/v142_trajectories_labour_demand_per_capita_v1_survival_pressure.png")
 
   knitr::include_graphics(plotName)
 }
 ```
 
 ```{r}
-#| label: trajectories_labour_demand_per_capita_survival_pressure_export
+#| label: trajectories_labour_demand_per_capita_v1_survival_pressure_export
 #| echo: false
 if (EXPORT_FIGURES & REMAKE_TRAJECTORY_PLOTS) {
   export_figure(
     survival_threshold_plot,
-    "v142_trajectories_labour_demand_per_capita_survival_pressure",
+    "v142_trajectories_labour_demand_per_capita_v1_survival_pressure",
     height = 10
   )
 }
 ```
 
 ```{r}
-#| label: trajectories_labour_demand_per_capita_survival_table
+#| label: trajectories_labour_demand_per_capita_v1_survival_table
 knitr::kable(
-  sampled_trajectories_labour_demand_per_capita |>
-    group_by(run_unique_id) |>
-    filter(row_number() %% 10 == 1) |>
-    ungroup() |>
+  sweep_v1$plot_data |>
     group_by(labour_demand_per_capita, survival) |>
     summarise(
       mean_laboured_share = mean(laboured_share),
@@ -3082,30 +3164,29 @@ knitr::kable(
 )
 ```
 
-The targeted sweep demonstrates that the effect of `labour_demand_per_capita` on viability is strongly nonlinear and conditional on the surrounding demographic configuration. At low and intermediate labour requirements, available labour is sufficient to keep `laboured_share` close to one, so effective carrying capacity remains near its nominal maximum and the resulting pressure regime changes little.
+At labour requirements from 0.01 through 0.50, all 20 runs per residence rule reached year 500. Realised labour share remained close to one on average, although individual observations fell below full labour sufficiency. At 0.60, all 20 matrilocal–matrilineal runs still reached the horizon, whereas 15 of the 20 patrilocal–patrilineal runs went extinct. High-pressure persistence, final-day overshooting and extinction all occurred at this labour requirement.
 
-At the highest tested labour requirement under the `cdmlt_level = 8` configuration, labour sufficiency begins to break down. A qualitative change appears at the highest tested value, `labour_demand_per_capita = 0.60`. At this level, the ensemble separates into overshooting, high-pressure persistence, and extinction outcomes, while realised labour shares decline sharply among the labour-constrained trajectories. The residence systems also begin to diverge, with the patrilocal-patrilineal ensemble showing the clearer loss of viability.
+The clearest loss of viability was therefore confined to one residence rule at the highest requirement tested. The contrast between 0.50 and 0.60 identifies a range over which outcomes changed in this configuration. The spacing of the sweep does not locate a precise extinction threshold.
 
-This behaviour indicates a conditional viability boundary rather than a universal threshold. Increasing labour demand has little demographic consequence while available labour remains sufficient to realise nominal capacity, but once requirements exceed the productive margin supported by a particular demographic configuration, effective capacity contracts and outcome variability increases.
+### Lower baseline mortality (Coale-Demeny level = 14)
 
-To confirm that `labour_demand_per_capita` has such a minor effect on survival We run an additional experiment, with exactly the same configuration, except using higher Coale-Demeny level, hence lower baseline mortality. 
+With lower baseline mortality, all 320 runs reached year 500, including all 40 runs at a labour requirement of 0.60. Labour limitation was nevertheless observable. At 0.60, runs classified as high-pressure persistence had a mean realised labour share of 0.933 and a median of 1. Some surviving runs also ended with demand above effective capacity.
+
+The same increase in labour requirement thus had different survival consequences under the two mortality schedules. This is compatible with labour demand being an important predictor of extinction in the wider Sobol exploration: a parameter can help distinguish viable from non-viable configurations across that exploration while producing no extinctions over the tested range in one benchmark.
 
 ```{r}
 #| label: trajectories_labour_demand_per_capita_v2_load
-rm(sampled_trajectories, sampled_trajectories_labour_demand_per_capita)
-sampled_trajectories_labour_demand_per_capita_v2 <- readRDS("data/v142_trajectories_labour_demand_per_capita_v2.RData")
+#rm(sampled_trajectories, sweep_v1)
+sweep_v2 <- readRDS(cache_v2)
 ```
 
 ```{r} 
 #| label: trajectories_params_labour_demand_per_capita_v2_display
 #| fig.cap: "Parameter configuration for the population trajectories sampled across different labour demand per capita (cdmlt_level = 14)."
-knitr::kable(sampled_trajectories_labour_demand_per_capita_v2 |> 
-               group_by(run_unique_id) |>
-               filter(row_number() %% 10 == 1) |>
-               ungroup() |>
+knitr::kable(sweep_v2$parameters |>
                mutate(
                  max_iterations_in_days = max_iterations * year_length_in_days,
-                 max_iterations_in_days_cut = max(step)
+                 max_iterations_in_days_cut = max(sweep_v2$endpoints$step)
                ) |>
                select(all_of(c("max_iterations",
                                "max_iterations_in_days",
@@ -3127,12 +3208,9 @@ knitr::kable(sampled_trajectories_labour_demand_per_capita_v2 |>
 #| fig.cap: "Population trajectories across different labour demand per capita, faceted by residence rule."
 if (REMAKE_TRAJECTORY_PLOTS)
 {
-  log_max_population <- ceiling(max(sampled_trajectories_labour_demand_per_capita_v2$log_totalIndividuals))
+  #log_max_population <- ceiling(max(sampled_trajectories_labour_demand_per_capita_v2$log_totalIndividuals))
   
-  pop_trajectories_plot <- sampled_trajectories_labour_demand_per_capita_v2 |>
-    group_by(run_unique_id) |>
-    filter(row_number() %% 10 == 1) |>
-    ungroup() |>
+  pop_trajectories_plot <- sweep_v2$plot_data |>
     mutate(
       labour_demand_per_capita = factor(as.character(labour_demand_per_capita))
     ) |>
@@ -3180,22 +3258,13 @@ rm(pop_trajectories_plot)
 
 ```{r}
 #| label: trajectories_labour_demand_per_capita_v2_survival_plot
+#| fig.cap: "Survivalship across different labour demand per capita, grouped by residence rule (cdmlt_level = 14)."
 # collapse trajectories into endstates (one row per run)
 if (REMAKE_TRAJECTORY_PLOTS)
 {
-  survival_by_labour_demand <- sampled_trajectories_labour_demand_per_capita_v2 |>
-    group_by(run_unique_id) |>
-    filter(row_number() %% 10 == 1) |>
-    ungroup() |>
-    group_by(
-      run_unique_id,
-      residence_rule,
-      labour_demand_per_capita
-    ) |>
-    slice_tail(n = 1) |>
-    ungroup() |>
+  survival_by_labour_demand <- sweep_v2$endpoints |>
     mutate(
-      survived = totalIndividuals > 0
+      survived = terminal_population > 0
     ) |>
     group_by(
       residence_rule,
@@ -3272,10 +3341,7 @@ if (EXPORT_FIGURES & REMAKE_TRAJECTORY_PLOTS) {
 ```{r}
 #| label: trajectories_labour_demand_per_capita_v2_survival_table
 knitr::kable(
-  sampled_trajectories_labour_demand_per_capita_v2 |>
-    group_by(run_unique_id) |>
-    filter(row_number() %% 10 == 1) |>
-    ungroup() |>
+  sweep_v2$plot_data |>
     group_by(labour_demand_per_capita, survival) |>
     summarise(
       mean_laboured_share = mean(laboured_share),
@@ -3289,25 +3355,452 @@ The `cdmlt_level = 14` experiment demonstrates that this transition is condition
 
 This targeted result is fully compatible with the global sensitivity analysis. `labour_demand_per_capita` can be the strongest predictor of extinction across a heterogeneous parameter space while producing little effect within a particular favourable slice of that space. Its global importance reflects how frequently increasing labour requirements pushes already marginal demographic configurations beyond their viability boundary.
 
+## How representative is final-day pressure?
+
+```{r}
+#| label: pressure_final_late_v1_pairs
+
+pressure_class <- function(p) {
+  factor(
+    case_when(
+      !is.finite(p) ~ NA_character_,
+      p <= 0.5      ~ "Low pressure",
+      p < 1         ~ "High pressure",
+      TRUE          ~ "Overshooting"
+    ),
+    levels = c("Low pressure", "High pressure", "Overshooting"),
+    ordered = TRUE
+  )
+}
+
+v1_endpoints <- sweep_v1$endpoints |>
+  as_tibble() |>
+  mutate(
+    eligible = reached_horizon &
+      terminal_population > 0 &
+      step == 182500L &
+      late_days == 91250L &
+      is.finite(pressure) &
+      is.finite(pressure_late)
+  )
+
+stopifnot(!anyDuplicated(v1_endpoints$run_unique_id))
+
+v1_endpoints |>
+  group_by(residence_rule, labour_demand_per_capita) |>
+  summarise(
+    runs = n(),
+    extinct = sum(terminal_population == 0),
+    reached_horizon = sum(reached_horizon),
+    complete_pairs = sum(eligible),
+    .groups = "drop"
+  ) |>
+  knitr::kable(
+    caption = "Coverage of the paired pressure diagnostic by residence rule and labour requirement (cdmlt_level = 8)."
+  )
+
+pressure_pairs_v1 <- v1_endpoints |>
+  filter(eligible) |>
+  transmute(
+    run_unique_id, residence_rule, labour_demand_per_capita,
+    pressure_final = pressure,
+    pressure_late,
+    difference = pressure_final - pressure_late,
+    absolute_difference = abs(difference),
+    class_final = pressure_class(pressure_final),
+    class_late = pressure_class(pressure_late),
+    class_changed = class_final != class_late
+  )
+
+stopifnot(nrow(pressure_pairs_v1) > 0L)
+```
+
+```{r}
+#| label: pressure_final_late_v2_pairs
+
+pressure_class <- function(p) {
+  factor(
+    case_when(
+      !is.finite(p) ~ NA_character_,
+      p <= 0.5      ~ "Low pressure",
+      p < 1         ~ "High pressure",
+      TRUE          ~ "Overshooting"
+    ),
+    levels = c("Low pressure", "High pressure", "Overshooting"),
+    ordered = TRUE
+  )
+}
+
+v2_endpoints <- sweep_v2$endpoints |>
+  as_tibble() |>
+  mutate(
+    eligible = reached_horizon &
+      terminal_population > 0 &
+      step == 182500L &
+      late_days == 91250L &
+      is.finite(pressure) &
+      is.finite(pressure_late)
+  )
+
+stopifnot(!anyDuplicated(v2_endpoints$run_unique_id))
+
+v2_endpoints |>
+  group_by(residence_rule, labour_demand_per_capita) |>
+  summarise(
+    runs = n(),
+    extinct = sum(terminal_population == 0),
+    reached_horizon = sum(reached_horizon),
+    complete_pairs = sum(eligible),
+    .groups = "drop"
+  ) |>
+  knitr::kable(
+    caption = "Coverage of the paired pressure diagnostic by residence rule and labour requirement (cdmlt_level = 14)."
+  )
+
+pressure_pairs_v2 <- v2_endpoints |>
+  filter(eligible) |>
+  transmute(
+    run_unique_id, residence_rule, labour_demand_per_capita,
+    pressure_final = pressure,
+    pressure_late,
+    difference = pressure_final - pressure_late,
+    absolute_difference = abs(difference),
+    class_final = pressure_class(pressure_final),
+    class_late = pressure_class(pressure_late),
+    class_changed = class_final != class_late
+  )
+
+stopifnot(nrow(pressure_pairs_v2) > 0L)
+```
+
+Quantify disagreement within runs:
+
+```{r}
+#| label: pressure_final_late_v1_summary
+
+pressure_pairs_v1 |>
+  group_by(residence_rule, labour_demand_per_capita) |>
+  summarise(
+    pairs = n(),
+    median_final = median(pressure_final),
+    median_late = median(pressure_late),
+    median_difference = median(difference),
+    median_abs_difference = median(absolute_difference),
+    p90_abs_difference = unname(quantile(absolute_difference, 0.90)),
+    changed_class = sum(class_changed),
+    pct_changed = 100 * mean(class_changed),
+    .groups = "drop"
+  ) |>
+  knitr::kable(
+    digits = 3,
+    caption = paste(
+      "Paired differences between final-day and late-run mean pressure (cdmlt_level = 8).",
+      "Positive signed differences indicate higher pressure on the final day."
+    )
+  )
+```
+
+```{r}
+#| label: pressure_final_late_v2_summary
+
+pressure_pairs_v2 |>
+  group_by(residence_rule, labour_demand_per_capita) |>
+  summarise(
+    pairs = n(),
+    median_final = median(pressure_final),
+    median_late = median(pressure_late),
+    median_difference = median(difference),
+    median_abs_difference = median(absolute_difference),
+    p90_abs_difference = unname(quantile(absolute_difference, 0.90)),
+    changed_class = sum(class_changed),
+    pct_changed = 100 * mean(class_changed),
+    .groups = "drop"
+  ) |>
+  knitr::kable(
+    digits = 3,
+    caption = paste(
+      "Paired differences between final-day and late-run mean pressure (cdmlt_level = 14).",
+      "Positive signed differences indicate higher pressure on the final day."
+    )
+  )
+```
+
+Plot where the final observation changes the interpretation:
+
+```{r}
+#| label: fig-pressure-final-late-v1
+#| fig-cap: "Final-day pressure and mean pressure in years 251–500 for individual surviving trajectories (cdmlt_level = 8). The diagonal indicates exact agreement and dotted lines mark the pressure-class thresholds."
+
+ggplot(
+  pressure_pairs_v1,
+  aes(x = pressure_late, y = pressure_final)
+) +
+  geom_vline(
+    xintercept = c(0.5, 1),
+    linetype = "dotted", colour = "grey65"
+  ) +
+  geom_hline(
+    yintercept = c(0.5, 1),
+    linetype = "dotted", colour = "grey65"
+  ) +
+  geom_abline(slope = 1, intercept = 0, colour = "grey35") +
+  geom_point(
+    aes(colour = labour_demand_per_capita, shape = class_changed),
+    size = 2.2, alpha = 0.8
+  ) +
+  facet_wrap(vars(residence_rule)) +
+  scale_colour_viridis_c(name = "Labour demand\nper capita") +
+  scale_shape_manual(
+    name = "Pressure class",
+    values = c("FALSE" = 16, "TRUE" = 17),
+    labels = c("FALSE" = "Same", "TRUE" = "Changed")
+  ) +
+  coord_equal() +
+  labs(
+    x = "Mean daily pressure, years 251–500",
+    y = "Final-day pressure, year 500"
+  )
+```
+
+```{r}
+#| label: fig-pressure-final-late-v2
+#| fig-cap: "Final-day pressure and mean pressure in years 251–500 for individual surviving trajectories (cdmlt_level = 14). The diagonal indicates exact agreement and dotted lines mark the pressure-class thresholds."
+
+ggplot(
+  pressure_pairs_v2,
+  aes(x = pressure_late, y = pressure_final)
+) +
+  geom_vline(
+    xintercept = c(0.5, 1),
+    linetype = "dotted", colour = "grey65"
+  ) +
+  geom_hline(
+    yintercept = c(0.5, 1),
+    linetype = "dotted", colour = "grey65"
+  ) +
+  geom_abline(slope = 1, intercept = 0, colour = "grey35") +
+  geom_point(
+    aes(colour = labour_demand_per_capita, shape = class_changed),
+    size = 2.2, alpha = 0.8
+  ) +
+  facet_wrap(vars(residence_rule)) +
+  scale_colour_viridis_c(name = "Labour demand\nper capita") +
+  scale_shape_manual(
+    name = "Pressure class",
+    values = c("FALSE" = 16, "TRUE" = 17),
+    labels = c("FALSE" = "Same", "TRUE" = "Changed")
+  ) +
+  coord_equal() +
+  labs(
+    x = "Mean daily pressure, years 251–500",
+    y = "Final-day pressure, year 500"
+  )
+```
+
+For each run reaching year 500, we compared pressure on the final day with the mean of daily pressure over years 251–500. We classified both values using the same pressure boundaries. This paired comparison measures how much the choice of observation changes the description of an individual surviving run. Runs ending in extinction are not included in the survival counts and have no year-500 pressure comparison.
+
+At mortality level 8 (higher), 305 of 320 runs contributed a pair. The main qualification concerns patrilocal–patrilineal runs at a labour requirement of 0.60. Only five of 20 reached year 500. Among those five, median final-day pressure was 0.938 and median late-run pressure was 0.867. These values describe the survivors of the setting with the greatest mortality loss; they cannot characterise pressure in the 15 runs that went extinct.
+
+At level 14 (lower mortality), all 320 runs contributed a pair. Across residence-rule and labour-demand combinations, the median absolute within-run difference ranged from 0.021 to 0.041 pressure units. Differences of that size mattered for classification when mean pressure lay close to one. In the matrilocal–matrilineal sample, 6 of 20 runs changed class at each labour requirement through 0.50, and 3 of 20 changed at 0.60. The plotted changes were crossings from a late-run mean below one to a final day above one. In the patrilocal–patrilineal sample, late-run pressures were generally further below one and no run changed class.
+
+For these sweeps, final-day pressure preserved the broad contrast in typical pressure between residence rules at level 14, but a final-day overshoot did not imply that demand exceeded capacity on average over the second half of the run. We therefore interpret the Sobol pressure classes as descriptions of the observed endpoint. Statements about sustained pressure draw on the sampled trajectories, for which repeated observations are available.
+
+## Classification threshold sensitivity
+
+### How often the same endpoint changes class when a cut-off moves?
+
+Define five threshold settings and a shared classifier:
+
+```{r}
+#| label: pressure-threshold-settings
+
+pressure_thresholds <- tibble::tribble(
+  ~setting,       ~lower, ~upper,
+  "Reference",      0.50,   1.00,
+  "Lower = 0.45",   0.45,   1.00,
+  "Lower = 0.55",   0.55,   1.00,
+  "Upper = 0.95",   0.50,   0.95,
+  "Upper = 1.05",   0.50,   1.05
+) |>
+  dplyr::mutate(setting = factor(setting, levels = setting))
+
+pressure_band <- function(p, lower, upper) {
+  dplyr::case_when(
+    !is.finite(p) ~ NA_character_,
+    p <= lower    ~ "low",
+    p <= upper    ~ "middle",
+    TRUE          ~ "upper"
+  )
+}
+```
+
+Reclassify end states:
+
+```{r}
+#| label: pressure-threshold-endstates
+#| tbl-cap: "Sensitivity of surviving Sobol end-state pressure classes to the cut-offs. Percentages are within residence rule."
+
+pressure_endstates <- endstates |>
+  dplyr::ungroup() |>
+  dplyr::filter(totalIndividuals > 0) |>
+  dplyr::select(run_unique_id, residence_rule, pressure, survival, median_age) |>
+  dplyr::mutate(reference_band = pressure_band(pressure, stress_threshold, 1.00))
+
+stored_band <- c(
+  "Persistence (low pressure)"  = "low",
+  "Persistence (high pressure)" = "middle",
+  "Overshooting"                = "upper"
+)
+
+stored_label <- stringr::str_squish(as.character(pressure_endstates$survival))
+
+stopifnot(
+  !anyDuplicated(pressure_endstates$run_unique_id),
+  all(is.finite(pressure_endstates$pressure)),
+  all(pressure_endstates$reference_band == unname(stored_band[stored_label]))
+)
+
+endstate_threshold_runs <- dplyr::cross_join(
+  pressure_endstates, pressure_thresholds
+) |>
+  dplyr::mutate(band = pressure_band(pressure, lower, upper))
+
+endstate_threshold_summary <- endstate_threshold_runs |>
+  dplyr::group_by(residence_rule, setting) |>
+  dplyr::summarise(
+    survivors   = dplyr::n(),
+    pct_low     = 100 * mean(band == "low"),
+    pct_middle  = 100 * mean(band == "middle"),
+    pct_upper   = 100 * mean(band == "upper"),
+    changed     = sum(band != reference_band),
+    pct_changed = 100 * mean(band != reference_band),
+    .groups = "drop"
+  )
+
+knitr::kable(endstate_threshold_summary, digits = 1)
+```
+
+Among surviving Sobol runs, the division between low- and high-pressure persistence was sensitive to the lower cut-off. Moving it from 0.50 to either 0.45 or 0.55 reclassified 11.7–13.6% of matrilocal–matrilineal survivors and 7.8–11.7% of patrilocal–patrilineal survivors. At 0.55, low-pressure persistence became the largest class under matrilocal–matrilineal residence (57.0%), while the middle band remained the largest under patrilocal–patrilineal residence (50.1%). Across all three lower cut-offs, a greater share of matrilocal–matrilineal survivors fell in the low-pressure band. The direction of that residence difference was consistent, although the estimated class shares depended on the boundary.
+
+The upper band remained uncommon under every cut-off tested, accounting for at most 5.1% of survivors under either residence rule. Its precise frequency was nevertheless sensitive to the cut-off because many of the runs that exceeded capacity did so by a small margin. Of the 38 matrilocal–matrilineal survivors with final pressure above 1, 21 had pressure at or below 1.05. All 13 patrilocal–patrilineal survivors above 1 fell within that same interval. Thus, final-day demand rarely exceeded effective capacity in the Sobol sample, and the margin of exceedance was often small. The alternatives at 0.95 and 1.05 quantify sensitivity to boundary placement; \(p>1\) retains the model’s definition of demand exceeding effective capacity.
+
+### How often the final day and the late-run mean fall into different classes at a given cut-off
+
+Apply the same settings to the final-versus-late pairs:
+
+```{r}
+#| label: pressure-threshold-paired-runs
+
+pressure_pairs <- dplyr::bind_rows(
+  `8`  = pressure_pairs_v1,
+  `14` = pressure_pairs_v2,
+  .id = "cdmlt_level"
+) |>
+  dplyr::ungroup() |>
+  dplyr::select(
+    cdmlt_level, run_unique_id, residence_rule, labour_demand_per_capita,
+    pressure_final, pressure_late
+  )
+
+stopifnot(
+  !anyDuplicated(pressure_pairs[c("cdmlt_level", "run_unique_id")]),
+  all(is.finite(pressure_pairs$pressure_final)),
+  all(is.finite(pressure_pairs$pressure_late)),
+  sum(pressure_pairs$cdmlt_level == "8")  == 305L,
+  sum(pressure_pairs$cdmlt_level == "14") == 320L
+)
+
+paired_threshold_runs <- dplyr::cross_join(
+  pressure_pairs, pressure_thresholds
+) |>
+  dplyr::mutate(
+    final_band = pressure_band(pressure_final, lower, upper),
+    late_band  = pressure_band(pressure_late,  lower, upper),
+    disagree   = final_band != late_band
+  )
+```
+
+```{r}
+#| label: pressure-threshold-paired-summary
+#| tbl-cap: "Final-day versus late-mean pressure-class disagreement among complete year-500 pairs. Cells show disagreeing pairs / eligible pairs."
+
+paired_threshold_summary <- paired_threshold_runs |>
+  dplyr::group_by(cdmlt_level, residence_rule, setting) |>
+  dplyr::summarise(
+    pairs = dplyr::n(),
+    disagreements = sum(disagree),
+    .groups = "drop"
+  )
+
+paired_threshold_summary |>
+  dplyr::mutate(result = sprintf("%d / %d", disagreements, pairs)) |>
+  dplyr::select(cdmlt_level, residence_rule, setting, result) |>
+  tidyr::pivot_wider(names_from = setting, values_from = result) |>
+  knitr::kable()
+
+# Retain the detailed breakdown for inspection without printing a second table.
+paired_threshold_by_labour <- paired_threshold_runs |>
+  dplyr::group_by(
+    cdmlt_level, residence_rule, labour_demand_per_capita, setting
+  ) |>
+  dplyr::summarise(
+    pairs = dplyr::n(),
+    disagreements = sum(disagree),
+    pct_disagree = 100 * mean(disagree),
+    .groups = "drop"
+  )
+```
+
+At mortality level 8, the final day and the mean over years 251–500 gave the same pressure class for all 160 matrilocal–matrilineal survivors under every cut-off tested. Among the 145 patrilocal–patrilineal survivors, one pair disagreed at the reference cut-offs and at most three disagreed under any alternative. Endpoint classification therefore represented the late-run class closely for the level-8 runs that reached year 500. The 15 runs ending in extinction did not contribute a pair.
+
+At level 14, agreement depended strongly on the upper cut-off. Under matrilocal–matrilineal residence, final-day and late-mean classes differed in 45 of 160 runs (28.1%) at the reference boundary of 1. Disagreement rose to 66 of 160 (41.3%) at 0.95 and fell to one of 160 (0.6%) at 1.05. Under patrilocal–patrilineal residence, all pairs agreed at 1 and 1.05, but 31 of 160 (19.4%) disagreed at 0.95. Moving the lower cut-off left disagreement counts unchanged in both sweeps. Together with the small paired differences in continuous pressure, these results show why endpoint classification was sensitive at level 14: even a modest final-day departure from the late mean could cross a boundary lying close to the pressures these trajectories occupied.
+
+### Median-age contrast between low- and high-pressure survivors
+
+Check the median-age interpretation across lower cut-offs:
+
+```{r}
+#| label: pressure-threshold-median-age
+#| tbl-cap: "Sensitivity of the median-age contrast to the lower pressure cut-off. Differences and Cohen's d are high minus low."
+
+age_threshold_summary <- endstate_threshold_runs |>
+  dplyr::filter(upper == 1.00, is.finite(median_age)) |>
+  dplyr::mutate(
+    age_pressure_group = factor(
+      dplyr::if_else(band == "low", "Low", "High"),
+      levels = c("High", "Low")
+    )
+  ) |>
+  dplyr::group_by(residence_rule, lower) |>
+  dplyr::summarise(
+    n_high = sum(age_pressure_group == "High"),
+    n_low  = sum(age_pressure_group == "Low"),
+    difference_years =
+      mean(median_age[age_pressure_group == "High"]) -
+      mean(median_age[age_pressure_group == "Low"]),
+    cohens_d = effectsize::cohens_d(
+      median_age ~ age_pressure_group,
+      pooled_sd = TRUE
+    )$Cohens_d,
+    .groups = "drop"
+  )
+
+knitr::kable(age_threshold_summary, digits = 2)
+```
+
+Among surviving Sobol runs, populations in the higher-pressure group had a younger median age on average under both residence rules at all three cut-offs. Under patrilocal–patrilineal residence, the age contrast was stable. The difference in mean run-level median age ranged from 3.17 to 3.31 years across cut-offs (Cohen’s \(d\) from −0.59 to −0.57). Under matrilocal–matrilineal residence, the magnitude depended on the cut-off. The higher-pressure group was younger by about 1.5 years at cut-offs of 0.50 and 0.55 (\(d=-0.31\) and \(-0.30\)), but by 3.24 years at 0.45 (\(d=-0.67\)). At that lower cut-off, the age gaps under the two residence rules were nearly identical in years (3.24 and 3.31). Thus, the association between higher endpoint pressure and younger age structure persisted across the tested classifications. The larger age gap under patrilocal–patrilineal residence was specific to cut-offs of 0.50 and 0.55.
+
 ## Discussion notes
 
-Version 1.4.2 completes the demand-and-supply formulation of density regulation under daily demographic scheduling. Age-weighted subsistence demand defines the demographic burden placed on the system, while age-weighted labour determines how much of the nominal environmental capacity can actually be realised. Population pressure combines these components directly as demand relative to effective carrying capacity.
+In v1.4.2, age structure affects both sides of the resource balance. It determines subsistence demand and the labour available to realise the nominal environmental carrying capacity. Labour scarcity can therefore raise population pressure even when population size is unchanged. Some populations reached their observed end state with only part of nominal capacity realised. The endpoint data establish that survival is compatible with labour limitation, while its duration can be assessed only from trajectories.
 
-The addition of productive capacity sharply restricts the viable parameter space. `labour_demand_per_capita` becomes the strongest predictor of extinction and population pressure, showing that viability depends critically on whether the productive structure of the population can sustain sufficient effective capacity relative to its own demographic demand.
+In the sensitivity analyses across the Sobol exploration, labour demand per capita was the leading predictor of extinction under both residence rules. Among surviving runs, labour demand and density-effect scaling were almost tied as predictors of final pressure under matrilocal–matrilineal residence and exchanged ranks when the analysis was restricted to runs reaching year 500. Under patrilocal–patrilineal residence, labour demand ranked first in both analyses. Runs that crossed 5,000 individuals had higher median endpoint pressure than those reaching year 500 under both rules, so the stopping condition matters when comparing pressure distributions. Fertility and union-formation parameters were more influential predictors of median age among survivors. These associations describe the demographic configurations that persisted to observation.
 
-Labour limitation nevertheless need not produce immediate collapse. Surviving populations can persist with effective carrying capacity below the nominal environmental maximum, provided the resulting demand-to-capacity ratio remains compatible with density-dependent mortality. Productive scarcity therefore operates continuously through population pressure as well as acting as a viability constraint.
+The targeted sweeps show how the survival consequences of labour demand depend on baseline mortality and residence organisation. At Coale–Demeny level 8 and the highest labour requirement tested (0.60), 15 of 20 patrilocal–patrilineal runs went extinct, while all 20 matrilocal–matrilineal runs reached year 500. At level 14, all runs reached year 500 across the entire sweep. The level-8 contrast identifies a setting in which viability became sensitive to labour requirements. Its absence at level 14 limits any generalisation about a critical labour requirement or a consistent survival advantage for either residence rule.
 
-The sensitivity analyses distinguish this ecological coupling from the mechanisms structuring population composition. Fertility and union formation remain the principal determinants of median age, while labour demand strongly shapes the pressure environment within which those demographic configurations can survive.
+The trajectories also clarify what an endpoint pressure class captures. Both residence rules produced stress-prone and overshoot-prone trajectories under the reference configuration. Their late-run mean pressures remained below one, while their coefficients of variation fell on either side of the 0.05 regime boundary. In the level-14 sweep, median absolute differences between final-day pressure and mean pressure over years 251–500 were small across settings (0.021–0.041), yet the choice of measure changed the pressure class in 45 of 160 matrilocal–matrilineal runs. In these cases, demand exceeded effective capacity on the final day but remained below it on average over the late-run window. No patrilocal–patrilineal run changed class. Final pressure therefore describes conditions at observation; interpreting overshoot as sustained requires evidence from the trajectory.
 
-Productive limitation does not reduce all surviving populations to a single labour-sufficient state. Across the global exploration, viable populations occur with labour ratios below unity, demonstrating that partial realisation of nominal capacity can form part of a persistent regulated regime. The reference trajectory configuration occupies a more favourable region of the parameter space and maintains labour ratios above unity, illustrating that labour sufficiency and labour-constrained persistence are both possible outcomes of the same mechanism.
-
-Internal demographic composition remains governed largely by a different set of controls. Fertility and union formation dominate median age, while labour demand and baseline mortality have comparatively weak direct effects among survivors. The supply constraint therefore acts more strongly as a filter on demographic viability than as a continuous determinant of age composition.
-
-Residence organisation modifies several of these relationships, most clearly in male union timing and pre-peak union spread and in the association between pressure regime and median age. Yet residence differences remain conditional rather than constituting a general hierarchy of resilience.
-
-The targeted labour-demand sweeps make the interaction explicit. A high labour requirement can strongly reduce effective capacity and trigger high pressure or extinction under one demographic configuration, while remaining compatible with full productive capacity under another. There is therefore no universal labour threshold independent of mortality, fertility, age structure, and residence organisation.
-
-The value of v1.4.2 lies in this mechanistic separation. Simpler versions are sufficient when the research question concerns demographic replacement or unconstrained population behaviour. The full formulation becomes useful when the question specifically concerns the coupling among demographic composition, subsistence demand, productive labour, and environmentally limited capacity.
+Among survivors, higher endpoint pressure was associated with younger median age under both residence rules across all three cut-offs, although the size of the matrilocal–matrilineal age contrast depended on where the low-pressure boundary was drawn.
 
 ## Chapter conclusion
 
