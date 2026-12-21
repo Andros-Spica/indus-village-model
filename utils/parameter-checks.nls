@@ -1,34 +1,75 @@
 to check-par-is-positive [ parName parValue ]
 
-  if (parValue <= 0)
-  [
-    print (word "ERROR: " parName " must be greater than zero")
-    stop
+  if not is-number? parValue [
+    error (word parName " must be numeric.")
+  ]
+
+  if parValue <= 0 [
+    error (word parName " must be greater than zero.")
   ]
 
 end
 
-to check-par-is-range [ parName parListMinMax ]
+to check-par-is-nonnegative [ parName parValue ]
 
-  if ( item 0 parListMinMax > item 1 parListMinMax)
-  [
-    print (word "ERROR: " parName " minimum (first item) must be less than or equal to maximum (second item)")
-    stop
+  if not is-number? parValue [
+    error (word parName " must be numeric.")
+  ]
+
+  if parValue < 0 [
+    error (word parName " must be zero or greater.")
   ]
 
 end
 
-to check-integer-parameter
-  [ parameter-name parameter-value ]
+to check-integer-parameter [ parameter-name parameter-value ]
 
-  if (parameter-value != round parameter-value)
-  [
+  if not is-number? parameter-value [
+    error (word parameter-name " must be numeric.")
+  ]
+
+  if parameter-value != round parameter-value [
+    error (word parameter-name " must be an integer.")
+  ]
+
+end
+
+to check-list-parameter-of-length
+  [ listLength parameter-name parameter-value ]
+
+  if not is-list? parameter-value [
+    error (word parameter-name " must be a list.")
+  ]
+
+  if length parameter-value != listLength [
     error
-      (word
-        parameter-name
-        " must be an integer, but received "
-        parameter-value
-      )
+      (word parameter-name " must contain "
+        listLength " values.")
+  ]
+
+end
+
+to check-integer-range-parameter
+  [ parameter-name parameter-value minimum-allowed ]
+
+  check-list-parameter-of-length
+    2 parameter-name parameter-value
+
+  foreach parameter-value [
+    value ->
+    check-integer-parameter parameter-name value
+
+    if value < minimum-allowed [
+      error
+        (word parameter-name
+          " values must be at least " minimum-allowed ".")
+    ]
+  ]
+
+  if first parameter-value > last parameter-value [
+    error
+      (word parameter-name
+        " minimum must not exceed its maximum.")
   ]
 
 end

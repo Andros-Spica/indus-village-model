@@ -43,6 +43,10 @@ to hh_initialise-members
     set hh_membersMarriage lput 0 hh_membersMarriage ; this couple will have the 0 index
     set hh_membersGestation lput 0 hh_membersGestation
     set hh_membersAmenorrhea lput 0 hh_membersAmenorrhea
+    set hh_membersEverInUnion
+      lput true hh_membersEverInUnion
+    set hh_membersUnionSearchStart
+      lput -1 hh_membersUnionSearchStart
   ]
 
   if (max hh_membersAge / year-length-in-days >= length fertilityTable )

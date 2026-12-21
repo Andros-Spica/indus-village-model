@@ -4,9 +4,8 @@
 ;;; GNU GENERAL PUBLIC LICENSE ;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;;  Household Demography v.1.4.2
-;;  Copyright (C) 2021 Andreas Angourakis (andros.spica@gmail.com)
-;;  last update Nov 2021
+;;  Household Demography with daily iteration and density effect on mortality and demand and supply of carrying capacity
+;;  Copyright (C) Andreas Angourakis (andros.spica@gmail.com)
 ;;  available at https://www.github.com/Andros-Spica/indus-village-model
 ;;
 ;;  This program is free software: you can redistribute it and/or modify
@@ -37,6 +36,8 @@ __includes [
   "modules/fertility-nuptiality_peristera-kostaki.nls"
   "modules/mortality_coale-demeny.nls"
   "modules/output-stats_daily.nls" ; ---
+  "modules/demographic-validation.nls"
+  "modules/household-resource-reporting.nls" ;---
   "modules/experiments_daily_density-K-demand-suppy.nls" ; ---
   "../utils/time.nls"
   "../utils/plot-table.nls"
@@ -63,6 +64,10 @@ globals
   max-iterations-in-days
   
   density-effect-steepness
+  demand-maturity-age
+  labour-maturity-age
+  demand-senescence-age
+  labour-senescence-age
 
   ;;; demography tables
   fertilityTable
@@ -143,6 +148,38 @@ globals
   couplesRejectedLastYear
   totalOrphans                   ; number of children moving from an household where all adults are dead
   stopCondition                  ; registry of condition met causing simulation to halt
+  
+  ;;;; demographic validation
+  validation-steps-per-year      ; number of validation steps per year (integer)
+  validation-start-step          ; step at which validation starts (integer)
+  validation-end-step            ; step at which validation ends (integer)
+  validation-observed-steps      ; number of steps for which observed data is available (integer)
+  validation-person-years        ; number of person-years for which observed data is available (integer)
+  ;;; external union flows
+  validation-union-flows         ; number of unions formed during the validation period (list of four integers: [womenIn menIn womenOut menOut])
+  validation-internal-unions     ; number of unions formed internally during the validation period (integer)
+  ;;; ASFR (age-specific fertility rate) and TFR (total fertility rate)
+  validation-births-by-maternal-age ; number of births by maternal age during the validation period (list of integers)
+  validation-female-person-years-by-age ; number of female person-years by age during the validation period (list of integers)
+  ;;; realised death and e_0 (life expectancy at birth)
+  validation-female-mortality-trials-by-age ; number of female mortality trials by age during the validation period (list of integers)
+  validation-male-mortality-trials-by-age   ; number of male mortality trials by age during the validation period (list of integers)
+  validation-female-deaths-by-age           ; number of female deaths by age during the validation period (list of integers)
+  validation-male-deaths-by-age             ; number of male deaths by age during the validation period (list of integers)
+  ;;; NRR (net reproduction rate)
+  validation-daughters-by-maternal-age      ; number of daughters by maternal age during the validation period (list of integers)
+  ;;; mean age at first union
+  validation-first-union-ages-women
+  validation-first-union-ages-men
+  ;;; Growth and stable-age comparison
+  validation-growth-start-population        ; population at the start of the validation period 
+  validation-growth-end-population          ; population at the end of the validation period
+  validation-growth-births                  ; births during the validation period
+  validation-growth-deaths                  ; deaths during the validation period
+  validation-age-censuses                   ; age censuses during the validation period (list of three lists: [year female-age-counts male-age-counts])
+  ;;; Household resources
+  validation-household-resource-censuses
+  validation-household-resource-last-step
 ]
 
 ;;; agents variables
@@ -157,7 +194,8 @@ households-own
   hh_membersMarriage             ; couple index of every member (list of integers; 0-Inf: couple index, -1: member is single)
   hh_membersGestation            ; whether members are female and currently in the gestation or pregnancy period
   hh_membersAmenorrhea            ; whether members are female and currently in postpartum amenorrhea period
-
+  hh_membersUnionSearchStart     ; time when a member starts searching for union partners
+  hh_membersEverInUnion          ; whether a member has ever been in a union (list of true/false)
   ;;; auxiliar
   hh_memberIndexesToDelete
 
@@ -313,28 +351,65 @@ carefully [ set-plot-x-range -1 max (sentence womenAgeStructure menAgeStructure)
     <monitor x="163" precision="0" y="55" height="60" fontSize="11" width="114">currentDayOfYear</monitor>
     <monitor x="49" precision="0" y="55" height="60" fontSize="11" width="100">currentYear</monitor>
     <input x="221" multiline="false" y="116" height="60" variable="max-population" type="number" width="101">5000.0</input>
-    <input x="192" multiline="false" y="183" height="60" variable="exp-number" type="number" width="100">111.0</input>
+    <input x="192" multiline="false" y="183" height="60" variable="exp-number" type="number" width="100">1.0</input>
     <input x="117" multiline="false" y="116" height="60" variable="max-iterations" type="number" width="100">500.0</input>
     <chooser x="9" y="183" height="60" variable="type-of-experiment" current="2" width="178" display="type-of-experiment">
       <choice type="string" value="user-defined"></choice>
       <choice type="string" value="random"></choice>
       <choice type="string" value="defined by exp-number"></choice>
     </chooser>
-    <input x="12" multiline="false" y="116" height="60" variable="SEED" type="number" width="100">5.0</input>
+    <input x="12" multiline="false" y="116" height="60" variable="SEED" type="number" width="100">0.0</input>
     <input x="6" multiline="false" y="371" height="60" variable="par_household-initial-age-distribution" type="string" width="221">0 30</input>
-    <input x="7" multiline="false" y="448" height="60" variable="par_max-couple-count-distribution" type="string" width="210">1 6</input>
+    <input x="6" multiline="false" y="448" height="60" variable="par_max-couple-count-distribution" type="string" width="210">1 6</input>
     <monitor x="211" precision="0" y="447" height="60" fontSize="9" width="186">max-couple-count-distribution</monitor>
-    <monitor x="220" precision="17" y="370" height="60" fontSize="9" width="197">household-initial-age-distribution</monitor>
     <chooser x="455" y="383" height="60" variable="residence-rule" current="0" width="157" display="residence-rule">
       <choice type="string" value="patrilocal-patrilineal"></choice>
       <choice type="string" value="matrilocal-matrilineal"></choice>
     </chooser>
-    <slider x="396" step="1" y="449" max="10" width="278" display="par_acceptable-kinship-degree-for-couples" height="50" min="0" direction="Horizontal" default="9.0" variable="par_acceptable-kinship-degree-for-couples"></slider>
-    <slider x="9" step="1" y="512" max="1000" width="273" display="par_carrying-capacity" height="50" min="0" direction="Horizontal" default="1000.0" variable="par_carrying-capacity" units="indiv. (default: 200)"></slider>
-    <monitor x="180" precision="0" y="295" height="60" fontSize="9" width="152">initial-num-households</monitor>
-    <input x="7" multiline="false" y="295" height="60" variable="par_initial-num-households" type="number" width="163">25.0</input>
-    <slider x="419" step="1" y="332" max="64" width="248" display="amenorrhea-period-in-weeks" height="50" min="2" direction="Horizontal" default="24.0" variable="amenorrhea-period-in-weeks" units="weeks"></slider>
-    <plot x="6" autoPlotX="false" yMax="10.0" autoPlotY="false" y="683" xMin="0.0" height="182" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="mortality (prob. dying)">
+    <slider x="396" step="1" y="449" max="10" width="278" display="par_acceptable-kinship-degree-for-couples" height="50" min="0" direction="Horizontal" default="8.0" variable="par_acceptable-kinship-degree-for-couples"></slider>
+    <slider x="6" step="1" y="512" max="1000" width="273" display="par_carrying-capacity" height="50" min="0" direction="Horizontal" default="200.0" variable="par_carrying-capacity" units="indiv. (default: 200)"></slider>
+    <input x="6" multiline="false" y="295" height="60" variable="par_initial-num-households" type="number" width="163">25.0</input>
+    <slider x="419" step="1" y="332" max="64" width="248" display="amenorrhea-period-in-weeks" height="50" min="2" direction="Horizontal" default="45.0" variable="amenorrhea-period-in-weeks" units="weeks"></slider>
+    <slider x="6" step="0.01" y="564" max="0.5" width="309" display="par_density-effect-scaling-factor" height="50" min="0" direction="Horizontal" default="0.05" variable="par_density-effect-scaling-factor" units="(default: 0.05)"></slider>
+    <slider x="6" step="0.01" y="618" max="1" width="298" display="par_labour-demand-per-capita" height="50" min="0" direction="Horizontal" default="0.45" variable="par_labour-demand-per-capita" units="indiv."></slider>
+    <monitor x="321" precision="17" y="561" height="60" fontSize="11" width="177">density-effect-scaling-factor</monitor>
+    <monitor x="283" precision="17" y="506" height="60" fontSize="11" width="113">carrying-capacity</monitor>
+    <monitor x="311" precision="17" y="615" height="60" fontSize="11" width="100">labour-demand-per-capita</monitor>
+    <plot x="1139" autoPlotX="true" yMax="10.0" autoPlotY="true" y="422" xMin="0.0" height="175" legend="false" xMax="10.0" yMin="0.0" width="280" display="couples accepted over total trys">
+      <setup>set-plot-y-range -0.001 1.01</setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="default" color="-16777216" legend="true">
+        <setup></setup>
+        <update>carefully [ plot (couplesAcceptedThisYear / (couplesAcceptedThisYear + couplesRejectedThisYear)) ] [ plot 0 ]</update>
+      </pen>
+    </plot>
+    <input x="1435" multiline="false" y="9" height="60" variable="validation-start-year" type="number" width="124">0.0</input>
+    <monitor x="1597" precision="17" y="73" height="60" fontSize="11" width="176">validation-window-complete?</monitor>
+    <monitor x="1437" precision="17" y="73" height="60" fontSize="11" width="158">validation-observed-years</monitor>
+    <input x="1563" multiline="false" y="10" height="60" variable="validation-duration-years" type="number" width="151">25.0</input>
+    <monitor x="1440" precision="4" y="200" height="60" fontSize="11" width="123" display="Realised ASFR 20-25">realised-asfr 20 25</monitor>
+    <monitor x="1564" precision="4" y="201" height="60" fontSize="11" width="123" display="Realised TFR 15-49">realised-tfr-15-49</monitor>
+    <monitor x="1440" precision="4" y="264" height="60" fontSize="11" width="122" display="Women realised e_0">realised-e0 true</monitor>
+    <monitor x="1567" precision="4" y="264" height="60" fontSize="11" width="106" display="Men realised e_0">realised-e0 false</monitor>
+    <monitor x="1439" precision="4" y="137" height="60" fontSize="11" width="137" display="External union rate (in)">external-union-in-rate</monitor>
+    <monitor x="1725" precision="4" y="139" height="60" fontSize="11" width="144" display="Share of external unions">external-union-share</monitor>
+    <monitor x="1577" precision="4" y="137" height="60" fontSize="11" width="146" display="External union rate (out)">external-union-out-rate</monitor>
+    <monitor x="1436" precision="4" y="322" height="60" fontSize="11" width="127" display="Realised GRR 15-49">realised-grr-15-49</monitor>
+    <monitor x="1570" precision="4" y="325" height="60" fontSize="11" width="124" display="Realised NRR 15-49">realised-nrr-15-49</monitor>
+    <monitor x="1436" precision="17" y="395" height="60" fontSize="11" width="221" display="First union age (women)">mean validation-first-union-ages-women</monitor>
+    <note x="1439" y="517" backgroundDark="0" fontSize="12" width="435" markdown="false" height="41" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Mean age at first union among resident individuals forming a first union during the observation window.</note>
+    <monitor x="1435" precision="17" y="457" height="60" fontSize="11" width="223" display="First union age (men)">mean validation-first-union-ages-men</monitor>
+    <monitor x="1653" precision="17" y="458" height="60" fontSize="11" width="223" display="First union age (men) - sample size">length validation-first-union-ages-men</monitor>
+    <monitor x="1654" precision="17" y="396" height="60" fontSize="11" width="221" display="First union age (women) - sample size">length validation-first-union-ages-women</monitor>
+    <monitor x="1622" precision="17" y="633" height="60" fontSize="11" width="160" display="Realised net migration rate">realised-net-migration-rate</monitor>
+    <monitor x="1445" precision="17" y="571" height="60" fontSize="11" width="157" display="Realised annual growth %">realised-annual-growth-percent</monitor>
+    <monitor x="1447" precision="17" y="633" height="60" fontSize="11" width="170" display="Realised natural increase rate">realised-natural-increase-rate</monitor>
+    <monitor x="1448" precision="17" y="701" height="60" fontSize="11" width="164" display="Population balance residual">validation-population-balance-residual</monitor>
+    <monitor x="1446" precision="17" y="767" height="61" fontSize="11" width="180" display="Age structure change (female)">validation-age-structure-change true</monitor>
+    <monitor x="1637" precision="17" y="768" height="60" fontSize="11" width="173" display="Age structure change (male)">validation-age-structure-change false</monitor>
+    <slider x="405" step="1" y="497" max="365" width="250" display="union-search-duration-in-days" height="50" min="0" direction="Horizontal" default="182.0" variable="union-search-duration-in-days"></slider>
+    <switch x="409" y="617" height="40" on="true" variable="record-household-resource-history?" width="225" display="record-household-resource-history?"></switch>
+    <plot x="12" autoPlotX="false" yMax="10.0" autoPlotY="false" y="737" xMin="0.0" height="182" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="mortality (prob. dying)">
       <setup></setup>
       <update>clear-plot
 set-plot-x-range 0 100
@@ -348,9 +423,9 @@ set-plot-y-range -0.001 (precision (max (list max mortalityTable-women max morta
         <update>plot-table mortalityTable-men</update>
       </pen>
     </plot>
-    <button x="511" y="708" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="109" display="refresh tables">build-demography-tables
+    <button x="517" y="762" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="109" display="refresh tables">build-demography-tables
 update-plots</button>
-    <plot x="6" autoPlotX="false" yMax="10.0" autoPlotY="false" y="871" xMin="0.0" height="201" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="fertility (prob. of giving birth)">
+    <plot x="12" autoPlotX="false" yMax="10.0" autoPlotY="false" y="925" xMin="0.0" height="201" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="fertility (prob. of conception | union)">
       <setup></setup>
       <update>clear-plot
 set-plot-x-range 0 55
@@ -360,7 +435,7 @@ set-plot-y-range -0.001 (precision (max fertilityTable + 0.001) 4)</update>
         <update>plot-table fertilityTable</update>
       </pen>
     </plot>
-    <plot x="6" autoPlotX="false" yMax="10.0" autoPlotY="false" y="1082" xMin="0.0" height="186" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="nuptiality (prob. marrying)">
+    <plot x="12" autoPlotX="false" yMax="10.0" autoPlotY="false" y="1136" xMin="0.0" height="186" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="nuptiality (prob. marrying)">
       <setup></setup>
       <update>clear-plot
 set-plot-x-range 0 55
@@ -374,38 +449,41 @@ set-plot-y-range -0.001 (precision (max (list max nuptialityTable-women max nupt
         <update>plot-table nuptialityTable-men</update>
       </pen>
     </plot>
-    <slider x="239" step="1" y="697" max="25" width="214" display="cdmlt-level" height="50" min="1" direction="Horizontal" default="9.0" variable="cdmlt-level" units="levels from 1 to 25"></slider>
-    <slider x="240" step="0.001" y="1084" max="1" width="209" display="c1-women" height="50" min="0" direction="Horizontal" default="0.5234375" variable="c1-women" units="(default: 0.9)"></slider>
-    <slider x="244" step="0.001" y="912" max="40" width="208" display="mu-fert" height="50" min="0" direction="Horizontal" default="22.1484375" variable="mu-fert" units="(default: 23)"></slider>
-    <slider x="245" step="0.001" y="1022" max="6 * 5" width="234" display="sigma2-fert" height="50" min="0" direction="Horizontal" default="13.0859375" variable="sigma2-fert" units="(default: 10)"></slider>
-    <slider x="244" step="0.001" y="967" max="2 * 5" width="235" display="sigma1-fert" height="50" min="0" direction="Horizontal" default="8.9453125" variable="sigma1-fert" units="(default: 5)"></slider>
-    <slider x="244" step="0.001" y="857" max="1" width="210" display="c1-fert" height="50" min="0" direction="Horizontal" default="0.5546875" variable="c1-fert" units="(default: 0.9)"></slider>
-    <chooser x="241" y="752" height="60" variable="coale-demeny-region" current="0" width="141" display="coale-demeny-region">
+    <slider x="245" step="1" y="751" max="25" width="214" display="cdmlt-level" height="50" min="1" direction="Horizontal" default="13.0" variable="cdmlt-level" units="levels from 1 to 25"></slider>
+    <slider x="246" step="0.001" y="1138" max="1" width="209" display="c1-women" height="50" min="0" direction="Horizontal" default="0.5" variable="c1-women" units="(default: 0.9)"></slider>
+    <slider x="250" step="0.001" y="966" max="40" width="208" display="mu-fert" height="50" min="0" direction="Horizontal" default="22.5" variable="mu-fert" units="(default: 23)"></slider>
+    <slider x="251" step="0.001" y="1076" max="6 * 5" width="234" display="sigma2-fert" height="50" min="0" direction="Horizontal" default="12.5" variable="sigma2-fert" units="(default: 13)"></slider>
+    <slider x="250" step="0.001" y="1021" max="2 * 5" width="235" display="sigma1-fert" height="50" min="0" direction="Horizontal" default="5.5" variable="sigma1-fert" units="(default: 5)"></slider>
+    <slider x="250" step="0.001" y="911" max="1" width="210" display="c1-fert" height="50" min="0" direction="Horizontal" default="0.35" variable="c1-fert" units="(default: 0.5)"></slider>
+    <chooser x="247" y="806" height="60" variable="coale-demeny-region" current="0" width="141" display="coale-demeny-region">
       <choice type="string" value="west"></choice>
       <choice type="string" value="east"></choice>
       <choice type="string" value="south"></choice>
       <choice type="string" value="north"></choice>
     </chooser>
-    <slider x="240" step="0.001" y="1136" max="40" width="209" display="mu-women" height="50" min="0" direction="Horizontal" default="32.7734375" variable="mu-women" units="(default: 15)"></slider>
-    <slider x="240" step="0.001" y="1188" max="2 * 5" width="209" display="sigma1-women" height="50" min="0" direction="Horizontal" default="18.3671875" variable="sigma1-women" units="(default: 5)"></slider>
-    <slider x="240" step="0.001" y="1239" max="2 * 5" width="209" display="sigma2-women" height="50" min="0" direction="Horizontal" default="16.2890625" variable="sigma2-women" units="(default: 5)"></slider>
-    <slider x="450" step="0.001" y="1084" max="1" width="201" display="c1-men" height="50" min="0" direction="Horizontal" default="0.7578125" variable="c1-men" units="(default: 0.85)"></slider>
-    <slider x="450" step="0.001" y="1136" max="2 * 20" width="201" display="mu-men" height="50" min="0" direction="Horizontal" default="33.5546875" variable="mu-men" units="(default: 20)"></slider>
-    <slider x="450" step="0.001" y="1188" max="2 * 5" width="201" display="sigma1-men" height="50" min="0" direction="Horizontal" default="6.1953125" variable="sigma1-men" units="(default: 2)"></slider>
-    <slider x="450" step="0.001" y="1239" max="2 * 5" width="201" display="sigma2-men" height="50" min="0" direction="Horizontal" default="9.1640625" variable="sigma2-men" units="(default: 10)"></slider>
-    <slider x="9" step="0.01" y="564" max="0.5" width="309" display="par_density-effect-scaling-factor" height="50" min="0" direction="Horizontal" default="0.05" variable="par_density-effect-scaling-factor" units="(default: 0.05)"></slider>
-    <slider x="9" step="0.01" y="618" max="1" width="298" display="par_labour-demand-per-capita" height="50" min="0" direction="Horizontal" default="0.45" variable="par_labour-demand-per-capita" units="indiv."></slider>
-    <monitor x="321" precision="17" y="561" height="60" fontSize="11" width="177">density-effect-scaling-factor</monitor>
-    <monitor x="283" precision="17" y="506" height="60" fontSize="11" width="113">carrying-capacity</monitor>
-    <monitor x="311" precision="17" y="615" height="60" fontSize="11" width="100">labour-demand-per-capita</monitor>
-    <plot x="1139" autoPlotX="true" yMax="10.0" autoPlotY="true" y="422" xMin="0.0" height="175" legend="false" xMax="10.0" yMin="0.0" width="280" display="couples accepted over total trys">
-      <setup>set-plot-y-range -0.001 1.01</setup>
-      <update></update>
-      <pen interval="1.0" mode="0" display="default" color="-16777216" legend="true">
-        <setup></setup>
-        <update>carefully [ plot (couplesAcceptedThisYear / (couplesAcceptedThisYear + couplesRejectedThisYear)) ] [ plot 0 ]</update>
-      </pen>
-    </plot>
+    <slider x="246" step="0.001" y="1190" max="40" width="209" display="mu-women" height="50" min="0" direction="Horizontal" default="29.0" variable="mu-women" units="(default: 20)"></slider>
+    <slider x="246" step="0.001" y="1242" max="2 * 5" width="209" display="sigma1-women" height="50" min="0" direction="Horizontal" default="3.0" variable="sigma1-women" units="(default: 3)"></slider>
+    <slider x="246" step="0.001" y="1293" max="20" width="209" display="sigma2-women" height="50" min="0" direction="Horizontal" default="10.5" variable="sigma2-women" units="(default: 8)"></slider>
+    <slider x="456" step="0.001" y="1138" max="1" width="201" display="c1-men" height="50" min="0" direction="Horizontal" default="0.5" variable="c1-men" units="(default: 0.8)"></slider>
+    <slider x="456" step="0.001" y="1190" max="2 * 20" width="201" display="mu-men" height="50" min="0" direction="Horizontal" default="29.0" variable="mu-men" units="(default: 22)"></slider>
+    <slider x="456" step="0.001" y="1242" max="2 * 5" width="201" display="sigma1-men" height="50" min="0" direction="Horizontal" default="3.0" variable="sigma1-men" units="(default: 3)"></slider>
+    <slider x="456" step="0.001" y="1293" max="20" width="201" display="sigma2-men" height="50" min="0" direction="Horizontal" default="10.5" variable="sigma2-men" units="(default: 15)"></slider>
+    <monitor x="225" precision="17" y="372" height="60" fontSize="9" width="197">household-initial-age-distribution</monitor>
+    <monitor x="171" precision="0" y="295" height="60" fontSize="9" width="152">initial-num-households</monitor>
+    <input x="6" multiline="false" y="671" height="60" variable="demand-young-exponent" type="number" width="154">1.2</input>
+    <input x="165" multiline="false" y="671" height="60" variable="demand-old-exponent" type="number" width="154">2.0</input>
+    <input x="488" multiline="false" y="672" height="60" variable="labour-old-exponent" type="number" width="154">10.0</input>
+    <input x="329" multiline="false" y="672" height="60" variable="labour-young-exponent" type="number" width="154">10.0</input>
+    <switch x="502" y="553" height="40" on="true" variable="allow-external-unions?" width="154" display="allow-external-unions?"></switch>
+    <monitor x="1445" precision="17" y="912" height="60" fontSize="11" width="238">household-demand-labour-quantile 0.25</monitor>
+    <monitor x="1444" precision="17" y="845" height="60" fontSize="11" width="127">labour-available</monitor>
+    <monitor x="1574" precision="17" y="845" height="60" fontSize="11" width="100">labour-required</monitor>
+    <monitor x="1677" precision="17" y="845" height="60" fontSize="11" width="100">laboured-share</monitor>
+    <monitor x="1445" precision="17" y="977" height="60" fontSize="11" width="236">median-household-demand-labour-ratio</monitor>
+    <monitor x="1445" precision="17" y="1041" height="60" fontSize="11" width="100">household-demand-labour-quantile 0.75</monitor>
+    <monitor x="1445" precision="17" y="1106" height="60" fontSize="11" width="164">households-without-labour</monitor>
+    <monitor x="1613" precision="17" y="1168" height="60" fontSize="11" width="233">individuals-in-labour-deficit-households</monitor>
+    <monitor x="1613" precision="17" y="1106" height="60" fontSize="11" width="187">households-with-labour-deficit</monitor>
   </widgets>
   <info>## Development notes
 
@@ -1290,39 +1368,18 @@ ISSUES:
   </linkShapes>
   <previewCommands>setup repeat 75 [ go ]</previewCommands>
   <experiments>
-    <experiment name="exp-trajectories" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="true">
+    <experiment name="exp-trajectories" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
       <setup>setup</setup>
       <go>go</go>
+      <runMetricsCondition><![CDATA[(ticks mod year-length-in-days = 0) or (ticks > max-iterations-in-days - (10 * year-length-in-days))]]></runMetricsCondition>
       <metrics>
-        <metric>max-iterations</metric>
-        <metric>max-population</metric>
+        <metric>stopCondition</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
         <metric>maturity-age-in-years</metric>
         <metric>gestation-period-in-days</metric>
-        <metric>year-length-in-days</metric>
-        <metric>max-iterations-in-days</metric>
-        <metric>density-effect-steepness</metric>
-        <metric>initial-num-households</metric>
-        <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
-        <metric>carrying-capacity</metric>
-        <metric>density-effect-scaling-factor</metric>
-        <metric>labour-demand-per-capita</metric>
-        <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
         <metric>amenorrhea-period-in-days</metric>
-        <metric>c1-fert</metric>
-        <metric>mu-fert</metric>
-        <metric>sigma1-fert</metric>
-        <metric>sigma2-fert</metric>
-        <metric>acceptable-kinship-degree-for-couples</metric>
-        <metric>c1-women</metric>
-        <metric>c1-men</metric>
-        <metric>mu-women</metric>
-        <metric>mu-men</metric>
-        <metric>sigma1-women</metric>
-        <metric>sigma1-men</metric>
-        <metric>sigma2-women</metric>
-        <metric>sigma2-men</metric>
+        <metric>year-length-in-days</metric>
         <metric>totalHouseholds</metric>
         <metric>totalIndividuals</metric>
         <metric>totalIndividualsLastYear</metric>
@@ -1330,67 +1387,61 @@ ISSUES:
         <metric>totalWomen</metric>
         <metric>totalMen</metric>
         <metric>femaleRatio</metric>
-        <metric>womenAgeStructure</metric>
-        <metric>menAgeStructure</metric>
+        <metric>median-population-age</metric>
         <metric>womenFirstAgeGroup</metric>
         <metric>menFirstAgeGroup</metric>
-        <metric>womenBirthsToday</metric>
         <metric>womenBirthsThisYear</metric>
         <metric>womenBirthsLastYear</metric>
-        <metric>menBirthsToday</metric>
         <metric>menBirthsThisYear</metric>
         <metric>menBirthsLastYear</metric>
-        <metric>womenDeathsToday</metric>
         <metric>womenDeathsThisYear</metric>
         <metric>womenDeathsLastYear</metric>
-        <metric>menDeathsToday</metric>
         <metric>menDeathsThisYear</metric>
         <metric>menDeathsLastYear</metric>
-        <metric>womenInToday</metric>
         <metric>womenInThisYear</metric>
         <metric>womenInLastYear</metric>
-        <metric>menInToday</metric>
         <metric>menInThisYear</metric>
         <metric>menInLastYear</metric>
-        <metric>womenOutToday</metric>
         <metric>womenOutThisYear</metric>
         <metric>womenOutLastYear</metric>
-        <metric>menOutToday</metric>
         <metric>menOutThisYear</metric>
         <metric>menOutLastYear</metric>
-        <metric>couplesAcceptedToday</metric>
         <metric>couplesAcceptedThisYear</metric>
         <metric>couplesAcceptedLastYear</metric>
-        <metric>couplesRejectedToday</metric>
         <metric>couplesRejectedThisYear</metric>
         <metric>couplesRejectedLastYear</metric>
         <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
+        <metric>mean-household-size</metric>
+        <metric>carrying-capacity</metric>
+        <metric>density-effect-scaling-factor</metric>
+        <metric>density-effect-steepness</metric>
+        <metric>demand-maturity-age</metric>
+        <metric>demand-senescence-age</metric>
+        <metric>labour-maturity-age</metric>
+        <metric>labour-senescence-age</metric>
+        <metric>labour-demand-per-capita</metric>
         <metric>carrying-capacity-demand</metric>
+        <metric>carrying-capacity-effective</metric>
         <metric>labour-available</metric>
         <metric>labour-required</metric>
         <metric>laboured-share</metric>
-        <metric>carrying-capacity-effective</metric>
+        <metric>household-demand-labour-quantile 0.25</metric>
+        <metric>median-household-demand-labour-ratio</metric>
+        <metric>household-demand-labour-quantile 0.75</metric>
+        <metric>households-without-labour</metric>
+        <metric>households-with-labour-deficit</metric>
+        <metric>individuals-in-labour-deficit-households</metric>
       </metrics>
       <constants>
         <enumeratedValueSet variable="type-of-experiment">
           <value value="&quot;user-defined&quot;"></value>
         </enumeratedValueSet>
-        <steppedValueSet variable="SEED" first="0" step="1" last="49"></steppedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="99"></steppedValueSet>
         <enumeratedValueSet variable="max-iterations">
           <value value="500"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="max-population">
           <value value="5000"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_density-effect-scaling-factor">
-          <value value="0.05"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_carrying-capacity">
-          <value value="200"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_labour-demand-per-capita">
-          <value value="0.45"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="residence-rule">
           <value value="&quot;matrilocal-matrilineal&quot;"></value>
@@ -1415,7 +1466,7 @@ ISSUES:
           <value value="8"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="c1-fert">
-          <value value="0.9"></value>
+          <value value="0.5"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-fert">
           <value value="23"></value>
@@ -1433,7 +1484,7 @@ ISSUES:
           <value value="22"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-men">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-men">
           <value value="15"></value>
@@ -1442,44 +1493,74 @@ ISSUES:
           <value value="0.9"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-women">
-          <value value="18"></value>
+          <value value="20"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-women">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-women">
           <value value="8"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="amenorrhea-period-in-days">
-          <value value="180"></value>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_carrying-capacity">
+          <value value="200"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_density-effect-scaling-factor">
+          <value value="0.05"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_labour-demand-per-capita">
+          <value value="0.45"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-young-exponent">
+          <value value="1.2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-old-exponent">
+          <value value="2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-young-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-old-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="record-household-resource-history?">
+          <value value="false"></value>
         </enumeratedValueSet>
       </constants>
     </experiment>
     <experiment name="exp-endstates-patri" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
       <setup>setup</setup>
       <go>go</go>
-      <postRun>;if (totalHouseholds != 0) [ export-households ]</postRun>
       <metrics>
-        <metric>max-iterations</metric>
-        <metric>max-population</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>stopCondition</metric>
         <metric>maturity-age-in-years</metric>
         <metric>gestation-period-in-days</metric>
         <metric>year-length-in-days</metric>
-        <metric>max-iterations-in-days</metric>
-        <metric>density-effect-steepness</metric>
         <metric>initial-num-households</metric>
         <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
-        <metric>carrying-capacity</metric>
-        <metric>density-effect-scaling-factor</metric>
-        <metric>labour-demand-per-capita</metric>
         <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
         <metric>amenorrhea-period-in-days</metric>
         <metric>c1-fert</metric>
         <metric>mu-fert</metric>
         <metric>sigma1-fert</metric>
         <metric>sigma2-fert</metric>
+        <metric>max-couple-count-distribution</metric>
         <metric>acceptable-kinship-degree-for-couples</metric>
         <metric>c1-women</metric>
         <metric>c1-men</metric>
@@ -1531,22 +1612,69 @@ ISSUES:
         <metric>couplesRejectedThisYear</metric>
         <metric>couplesRejectedLastYear</metric>
         <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
+        <metric>mean-household-size</metric>
+        <metric>validation-window-complete?</metric>
+        <metric>validation-steps-per-year</metric>
+        <metric>validation-start-step</metric>
+        <metric>validation-end-step</metric>
+        <metric>validation-observed-steps</metric>
+        <metric>validation-person-years</metric>
+        <metric>validation-union-flows</metric>
+        <metric>validation-internal-unions</metric>
+        <metric>external-union-in-rate</metric>
+        <metric>external-union-out-rate</metric>
+        <metric>external-union-share</metric>
+        <metric>realised-tfr-15-49</metric>
+        <metric>realised-e0 true</metric>
+        <metric>realised-e0 false</metric>
+        <metric>realised-grr-15-49</metric>
+        <metric>realised-nrr-15-49</metric>
+        <metric>sum validation-daughters-by-maternal-age</metric>
+        <metric>mean-age-at-first-union-women</metric>
+        <metric>mean-age-at-first-union-men</metric>
+        <metric>length validation-first-union-ages-women</metric>
+        <metric>length validation-first-union-ages-men</metric>
+        <metric>validation-growth-start-population</metric>
+        <metric>validation-growth-end-population</metric>
+        <metric>validation-growth-births</metric>
+        <metric>validation-growth-deaths</metric>
+        <metric>realised-annual-growth-percent</metric>
+        <metric>realised-natural-increase-rate</metric>
+        <metric>realised-net-migration-rate</metric>
+        <metric>validation-population-balance-residual</metric>
+        <metric>validation-age-structure-change true</metric>
+        <metric>validation-age-structure-change false</metric>
+        <metric>carrying-capacity</metric>
+        <metric>density-effect-scaling-factor</metric>
+        <metric>density-effect-steepness</metric>
+        <metric>demand-maturity-age</metric>
+        <metric>demand-senescence-age</metric>
+        <metric>labour-maturity-age</metric>
+        <metric>labour-senescence-age</metric>
+        <metric>labour-demand-per-capita</metric>
         <metric>carrying-capacity-demand</metric>
+        <metric>carrying-capacity-effective</metric>
         <metric>labour-available</metric>
         <metric>labour-required</metric>
         <metric>laboured-share</metric>
-        <metric>carrying-capacity-effective</metric>
+        <metric>household-demand-labour-quantile 0.25</metric>
+        <metric>median-household-demand-labour-ratio</metric>
+        <metric>household-demand-labour-quantile 0.75</metric>
+        <metric>households-without-labour</metric>
+        <metric>households-with-labour-deficit</metric>
+        <metric>individuals-in-labour-deficit-households</metric>
       </metrics>
       <constants>
         <enumeratedValueSet variable="type-of-experiment">
           <value value="&quot;defined by exp-number&quot;"></value>
         </enumeratedValueSet>
         <steppedValueSet variable="exp-number" first="1" step="1" last="512"></steppedValueSet>
-        <enumeratedValueSet variable="SEED">
-          <value value="0"></value>
-          <value value="1"></value>
-          <value value="2"></value>
+        <steppedValueSet variable="SEED" first="0" step="1" last="4"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="500"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="coale-demeny-region">
           <value value="&quot;south&quot;"></value>
@@ -1556,34 +1684,55 @@ ISSUES:
         </enumeratedValueSet>
         <enumeratedValueSet variable="residence-rule">
           <value value="&quot;patrilocal-patrilineal&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-young-exponent">
+          <value value="1.2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-old-exponent">
+          <value value="2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-young-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-old-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="record-household-resource-history?">
+          <value value="false"></value>
         </enumeratedValueSet>
       </constants>
     </experiment>
     <experiment name="exp-endstates-matri" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
       <setup>setup</setup>
       <go>go</go>
-      <postRun>;if (totalHouseholds != 0) [ export-households ]</postRun>
       <metrics>
-        <metric>max-iterations</metric>
-        <metric>max-population</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>stopCondition</metric>
         <metric>maturity-age-in-years</metric>
         <metric>gestation-period-in-days</metric>
         <metric>year-length-in-days</metric>
-        <metric>max-iterations-in-days</metric>
-        <metric>density-effect-steepness</metric>
         <metric>initial-num-households</metric>
         <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
-        <metric>carrying-capacity</metric>
-        <metric>density-effect-scaling-factor</metric>
-        <metric>labour-demand-per-capita</metric>
         <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
         <metric>amenorrhea-period-in-days</metric>
         <metric>c1-fert</metric>
         <metric>mu-fert</metric>
         <metric>sigma1-fert</metric>
         <metric>sigma2-fert</metric>
+        <metric>max-couple-count-distribution</metric>
         <metric>acceptable-kinship-degree-for-couples</metric>
         <metric>c1-women</metric>
         <metric>c1-men</metric>
@@ -1635,22 +1784,69 @@ ISSUES:
         <metric>couplesRejectedThisYear</metric>
         <metric>couplesRejectedLastYear</metric>
         <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
+        <metric>mean-household-size</metric>
+        <metric>validation-window-complete?</metric>
+        <metric>validation-steps-per-year</metric>
+        <metric>validation-start-step</metric>
+        <metric>validation-end-step</metric>
+        <metric>validation-observed-steps</metric>
+        <metric>validation-person-years</metric>
+        <metric>validation-union-flows</metric>
+        <metric>validation-internal-unions</metric>
+        <metric>external-union-in-rate</metric>
+        <metric>external-union-out-rate</metric>
+        <metric>external-union-share</metric>
+        <metric>realised-tfr-15-49</metric>
+        <metric>realised-e0 true</metric>
+        <metric>realised-e0 false</metric>
+        <metric>realised-grr-15-49</metric>
+        <metric>realised-nrr-15-49</metric>
+        <metric>sum validation-daughters-by-maternal-age</metric>
+        <metric>mean-age-at-first-union-women</metric>
+        <metric>mean-age-at-first-union-men</metric>
+        <metric>length validation-first-union-ages-women</metric>
+        <metric>length validation-first-union-ages-men</metric>
+        <metric>validation-growth-start-population</metric>
+        <metric>validation-growth-end-population</metric>
+        <metric>validation-growth-births</metric>
+        <metric>validation-growth-deaths</metric>
+        <metric>realised-annual-growth-percent</metric>
+        <metric>realised-natural-increase-rate</metric>
+        <metric>realised-net-migration-rate</metric>
+        <metric>validation-population-balance-residual</metric>
+        <metric>validation-age-structure-change true</metric>
+        <metric>validation-age-structure-change false</metric>
+        <metric>carrying-capacity</metric>
+        <metric>density-effect-scaling-factor</metric>
+        <metric>density-effect-steepness</metric>
+        <metric>demand-maturity-age</metric>
+        <metric>demand-senescence-age</metric>
+        <metric>labour-maturity-age</metric>
+        <metric>labour-senescence-age</metric>
+        <metric>labour-demand-per-capita</metric>
         <metric>carrying-capacity-demand</metric>
+        <metric>carrying-capacity-effective</metric>
         <metric>labour-available</metric>
         <metric>labour-required</metric>
         <metric>laboured-share</metric>
-        <metric>carrying-capacity-effective</metric>
+        <metric>household-demand-labour-quantile 0.25</metric>
+        <metric>median-household-demand-labour-ratio</metric>
+        <metric>household-demand-labour-quantile 0.75</metric>
+        <metric>households-without-labour</metric>
+        <metric>households-with-labour-deficit</metric>
+        <metric>individuals-in-labour-deficit-households</metric>
       </metrics>
       <constants>
         <enumeratedValueSet variable="type-of-experiment">
           <value value="&quot;defined by exp-number&quot;"></value>
         </enumeratedValueSet>
         <steppedValueSet variable="exp-number" first="1" step="1" last="512"></steppedValueSet>
-        <enumeratedValueSet variable="SEED">
-          <value value="0"></value>
-          <value value="1"></value>
-          <value value="2"></value>
+        <steppedValueSet variable="SEED" first="0" step="1" last="4"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="500"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="coale-demeny-region">
           <value value="&quot;south&quot;"></value>
@@ -1661,41 +1857,47 @@ ISSUES:
         <enumeratedValueSet variable="residence-rule">
           <value value="&quot;matrilocal-matrilineal&quot;"></value>
         </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-young-exponent">
+          <value value="1.2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-old-exponent">
+          <value value="2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-young-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-old-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="record-household-resource-history?">
+          <value value="false"></value>
+        </enumeratedValueSet>
       </constants>
     </experiment>
-    <experiment name="exp-trajectories-labour-demand-per-capita" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="true">
+    <experiment name="trajectories-labour-demand-per-capita" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
       <setup>setup</setup>
       <go>go</go>
+      <runMetricsCondition><![CDATA[(ticks mod year-length-in-days = 0) or (ticks > max-iterations-in-days - (10 * year-length-in-days))]]></runMetricsCondition>
       <metrics>
-        <metric>max-iterations</metric>
-        <metric>max-population</metric>
+        <metric>stopCondition</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
         <metric>maturity-age-in-years</metric>
         <metric>gestation-period-in-days</metric>
-        <metric>year-length-in-days</metric>
-        <metric>max-iterations-in-days</metric>
-        <metric>density-effect-steepness</metric>
-        <metric>initial-num-households</metric>
-        <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
-        <metric>carrying-capacity</metric>
-        <metric>density-effect-scaling-factor</metric>
-        <metric>labour-demand-per-capita</metric>
-        <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
         <metric>amenorrhea-period-in-days</metric>
-        <metric>c1-fert</metric>
-        <metric>mu-fert</metric>
-        <metric>sigma1-fert</metric>
-        <metric>sigma2-fert</metric>
-        <metric>acceptable-kinship-degree-for-couples</metric>
-        <metric>c1-women</metric>
-        <metric>c1-men</metric>
-        <metric>mu-women</metric>
-        <metric>mu-men</metric>
-        <metric>sigma1-women</metric>
-        <metric>sigma1-men</metric>
-        <metric>sigma2-women</metric>
-        <metric>sigma2-men</metric>
+        <metric>year-length-in-days</metric>
         <metric>totalHouseholds</metric>
         <metric>totalIndividuals</metric>
         <metric>totalIndividualsLastYear</metric>
@@ -1703,74 +1905,61 @@ ISSUES:
         <metric>totalWomen</metric>
         <metric>totalMen</metric>
         <metric>femaleRatio</metric>
-        <metric>womenAgeStructure</metric>
-        <metric>menAgeStructure</metric>
+        <metric>ifelse-value annual-or-terminal-census? [ median-population-age ] [""]</metric>
         <metric>womenFirstAgeGroup</metric>
         <metric>menFirstAgeGroup</metric>
-        <metric>womenBirthsToday</metric>
         <metric>womenBirthsThisYear</metric>
         <metric>womenBirthsLastYear</metric>
-        <metric>menBirthsToday</metric>
         <metric>menBirthsThisYear</metric>
         <metric>menBirthsLastYear</metric>
-        <metric>womenDeathsToday</metric>
         <metric>womenDeathsThisYear</metric>
         <metric>womenDeathsLastYear</metric>
-        <metric>menDeathsToday</metric>
         <metric>menDeathsThisYear</metric>
         <metric>menDeathsLastYear</metric>
-        <metric>womenInToday</metric>
         <metric>womenInThisYear</metric>
         <metric>womenInLastYear</metric>
-        <metric>menInToday</metric>
         <metric>menInThisYear</metric>
         <metric>menInLastYear</metric>
-        <metric>womenOutToday</metric>
         <metric>womenOutThisYear</metric>
         <metric>womenOutLastYear</metric>
-        <metric>menOutToday</metric>
         <metric>menOutThisYear</metric>
         <metric>menOutLastYear</metric>
-        <metric>couplesAcceptedToday</metric>
         <metric>couplesAcceptedThisYear</metric>
         <metric>couplesAcceptedLastYear</metric>
-        <metric>couplesRejectedToday</metric>
         <metric>couplesRejectedThisYear</metric>
         <metric>couplesRejectedLastYear</metric>
         <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
+        <metric>mean-household-size</metric>
+        <metric>carrying-capacity</metric>
+        <metric>density-effect-scaling-factor</metric>
+        <metric>density-effect-steepness</metric>
+        <metric>demand-maturity-age</metric>
+        <metric>demand-senescence-age</metric>
+        <metric>labour-maturity-age</metric>
+        <metric>labour-senescence-age</metric>
+        <metric>labour-demand-per-capita</metric>
         <metric>carrying-capacity-demand</metric>
+        <metric>carrying-capacity-effective</metric>
         <metric>labour-available</metric>
         <metric>labour-required</metric>
         <metric>laboured-share</metric>
-        <metric>carrying-capacity-effective</metric>
+        <metric>ifelse-value annual-or-terminal-census? [household-demand-labour-quantile 0.25] [""]</metric>
+        <metric>ifelse-value annual-or-terminal-census? [median-household-demand-labour-ratio] [""]</metric>
+        <metric>ifelse-value annual-or-terminal-census? [household-demand-labour-quantile 0.75] [""]</metric>
+        <metric>ifelse-value annual-or-terminal-census? [households-without-labour] [""]</metric>
+        <metric>ifelse-value annual-or-terminal-census? [households-with-labour-deficit] [""]</metric>
+        <metric>ifelse-value annual-or-terminal-census? [individuals-in-labour-deficit-households] [""]</metric>
       </metrics>
       <constants>
         <enumeratedValueSet variable="type-of-experiment">
           <value value="&quot;user-defined&quot;"></value>
         </enumeratedValueSet>
-        <steppedValueSet variable="SEED" first="0" step="1" last="19"></steppedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="99"></steppedValueSet>
         <enumeratedValueSet variable="max-iterations">
           <value value="500"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="max-population">
           <value value="5000"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_density-effect-scaling-factor">
-          <value value="0.05"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_carrying-capacity">
-          <value value="200"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_labour-demand-per-capita">
-          <value value="0.01"></value>
-          <value value="0.05"></value>
-          <value value="0.1"></value>
-          <value value="0.2"></value>
-          <value value="0.3"></value>
-          <value value="0.4"></value>
-          <value value="0.5"></value>
-          <value value="0.6"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="residence-rule">
           <value value="&quot;matrilocal-matrilineal&quot;"></value>
@@ -1795,7 +1984,7 @@ ISSUES:
           <value value="8"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="c1-fert">
-          <value value="0.9"></value>
+          <value value="0.5"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-fert">
           <value value="23"></value>
@@ -1813,7 +2002,7 @@ ISSUES:
           <value value="22"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-men">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-men">
           <value value="15"></value>
@@ -1822,52 +2011,80 @@ ISSUES:
           <value value="0.9"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-women">
-          <value value="18"></value>
+          <value value="20"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-women">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-women">
           <value value="8"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="amenorrhea-period-in-days">
-          <value value="180"></value>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_carrying-capacity">
+          <value value="200"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_density-effect-scaling-factor">
+          <value value="0.05"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_labour-demand-per-capita">
+          <value value="0.01"></value>
+          <value value="0.1"></value>
+          <value value="0.2"></value>
+          <value value="0.3"></value>
+          <value value="0.35"></value>
+          <value value="0.4"></value>
+          <value value="0.425"></value>
+          <value value="0.45"></value>
+          <value value="0.475"></value>
+          <value value="0.5"></value>
+          <value value="0.55"></value>
+          <value value="0.6"></value>
+          <value value="0.7"></value>
+          <value value="0.8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-young-exponent">
+          <value value="1.2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-old-exponent">
+          <value value="2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-young-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-old-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="record-household-resource-history?">
+          <value value="false"></value>
         </enumeratedValueSet>
       </constants>
     </experiment>
-    <experiment name="exp-trajectories-labour-demand-per-capita-v2" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="true">
+    <experiment name="exp-trajectories-resource-shapes" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
       <setup>setup</setup>
       <go>go</go>
+      <runMetricsCondition>ticks mod year-length-in-days = 0</runMetricsCondition>
       <metrics>
-        <metric>max-iterations</metric>
-        <metric>max-population</metric>
+        <metric>stopCondition</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
         <metric>maturity-age-in-years</metric>
         <metric>gestation-period-in-days</metric>
-        <metric>year-length-in-days</metric>
-        <metric>max-iterations-in-days</metric>
-        <metric>density-effect-steepness</metric>
-        <metric>initial-num-households</metric>
-        <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
-        <metric>carrying-capacity</metric>
-        <metric>density-effect-scaling-factor</metric>
-        <metric>labour-demand-per-capita</metric>
-        <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
         <metric>amenorrhea-period-in-days</metric>
-        <metric>c1-fert</metric>
-        <metric>mu-fert</metric>
-        <metric>sigma1-fert</metric>
-        <metric>sigma2-fert</metric>
-        <metric>acceptable-kinship-degree-for-couples</metric>
-        <metric>c1-women</metric>
-        <metric>c1-men</metric>
-        <metric>mu-women</metric>
-        <metric>mu-men</metric>
-        <metric>sigma1-women</metric>
-        <metric>sigma1-men</metric>
-        <metric>sigma2-women</metric>
-        <metric>sigma2-men</metric>
+        <metric>year-length-in-days</metric>
         <metric>totalHouseholds</metric>
         <metric>totalIndividuals</metric>
         <metric>totalIndividualsLastYear</metric>
@@ -1875,74 +2092,61 @@ ISSUES:
         <metric>totalWomen</metric>
         <metric>totalMen</metric>
         <metric>femaleRatio</metric>
-        <metric>womenAgeStructure</metric>
-        <metric>menAgeStructure</metric>
+        <metric>median-population-age</metric>
         <metric>womenFirstAgeGroup</metric>
         <metric>menFirstAgeGroup</metric>
-        <metric>womenBirthsToday</metric>
         <metric>womenBirthsThisYear</metric>
         <metric>womenBirthsLastYear</metric>
-        <metric>menBirthsToday</metric>
         <metric>menBirthsThisYear</metric>
         <metric>menBirthsLastYear</metric>
-        <metric>womenDeathsToday</metric>
         <metric>womenDeathsThisYear</metric>
         <metric>womenDeathsLastYear</metric>
-        <metric>menDeathsToday</metric>
         <metric>menDeathsThisYear</metric>
         <metric>menDeathsLastYear</metric>
-        <metric>womenInToday</metric>
         <metric>womenInThisYear</metric>
         <metric>womenInLastYear</metric>
-        <metric>menInToday</metric>
         <metric>menInThisYear</metric>
         <metric>menInLastYear</metric>
-        <metric>womenOutToday</metric>
         <metric>womenOutThisYear</metric>
         <metric>womenOutLastYear</metric>
-        <metric>menOutToday</metric>
         <metric>menOutThisYear</metric>
         <metric>menOutLastYear</metric>
-        <metric>couplesAcceptedToday</metric>
         <metric>couplesAcceptedThisYear</metric>
         <metric>couplesAcceptedLastYear</metric>
-        <metric>couplesRejectedToday</metric>
         <metric>couplesRejectedThisYear</metric>
         <metric>couplesRejectedLastYear</metric>
         <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
+        <metric>mean-household-size</metric>
+        <metric>carrying-capacity</metric>
+        <metric>density-effect-scaling-factor</metric>
+        <metric>density-effect-steepness</metric>
+        <metric>demand-maturity-age</metric>
+        <metric>demand-senescence-age</metric>
+        <metric>labour-maturity-age</metric>
+        <metric>labour-senescence-age</metric>
+        <metric>labour-demand-per-capita</metric>
         <metric>carrying-capacity-demand</metric>
+        <metric>carrying-capacity-effective</metric>
         <metric>labour-available</metric>
         <metric>labour-required</metric>
         <metric>laboured-share</metric>
-        <metric>carrying-capacity-effective</metric>
+        <metric>household-demand-labour-quantile 0.25</metric>
+        <metric>median-household-demand-labour-ratio</metric>
+        <metric>household-demand-labour-quantile 0.75</metric>
+        <metric>households-without-labour</metric>
+        <metric>households-with-labour-deficit</metric>
+        <metric>individuals-in-labour-deficit-households</metric>
       </metrics>
       <constants>
         <enumeratedValueSet variable="type-of-experiment">
           <value value="&quot;user-defined&quot;"></value>
         </enumeratedValueSet>
-        <steppedValueSet variable="SEED" first="0" step="1" last="19"></steppedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="24"></steppedValueSet>
         <enumeratedValueSet variable="max-iterations">
           <value value="500"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="max-population">
           <value value="5000"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_density-effect-scaling-factor">
-          <value value="0.05"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_carrying-capacity">
-          <value value="200"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_labour-demand-per-capita">
-          <value value="0.01"></value>
-          <value value="0.05"></value>
-          <value value="0.1"></value>
-          <value value="0.2"></value>
-          <value value="0.3"></value>
-          <value value="0.4"></value>
-          <value value="0.5"></value>
-          <value value="0.6"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="residence-rule">
           <value value="&quot;matrilocal-matrilineal&quot;"></value>
@@ -1964,10 +2168,10 @@ ISSUES:
           <value value="&quot;west&quot;"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="cdmlt-level">
-          <value value="14"></value>
+          <value value="8"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="c1-fert">
-          <value value="0.9"></value>
+          <value value="0.5"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-fert">
           <value value="23"></value>
@@ -1985,7 +2189,7 @@ ISSUES:
           <value value="22"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-men">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-men">
           <value value="15"></value>
@@ -1994,18 +2198,113 @@ ISSUES:
           <value value="0.9"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-women">
-          <value value="18"></value>
+          <value value="20"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-women">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-women">
           <value value="8"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="amenorrhea-period-in-days">
-          <value value="180"></value>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_carrying-capacity">
+          <value value="200"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_density-effect-scaling-factor">
+          <value value="0.05"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_labour-demand-per-capita">
+          <value value="0.45"></value>
+          <value value="0.55"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="record-household-resource-history?">
+          <value value="false"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-young-exponent">
+          <value value="1.2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="demand-old-exponent">
+          <value value="2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-young-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="labour-old-exponent">
+          <value value="10"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
         </enumeratedValueSet>
       </constants>
+      <subExperiments>
+        <subExperiment>
+          <enumeratedValueSet variable="demand-young-exponent">
+            <value value="0.6"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="demand-young-exponent">
+            <value value="2.4"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="demand-old-exponent">
+            <value value="1"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="demand-old-exponent">
+            <value value="4"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="labour-young-exponent">
+            <value value="2"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="labour-young-exponent">
+            <value value="5"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="labour-old-exponent">
+            <value value="2"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="labour-old-exponent">
+            <value value="5"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="labour-young-exponent">
+            <value value="2"></value>
+          </enumeratedValueSet>
+          <enumeratedValueSet variable="labour-old-exponent">
+            <value value="2"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="labour-young-exponent">
+            <value value="5"></value>
+          </enumeratedValueSet>
+          <enumeratedValueSet variable="labour-old-exponent">
+            <value value="5"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+      </subExperiments>
     </experiment>
   </experiments>
 </model>

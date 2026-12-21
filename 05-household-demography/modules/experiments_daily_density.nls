@@ -1,43 +1,58 @@
 to load-experiment
 
-  ;;; this procedure loads the values of each (explored) parameter from a csv file.
-  ;;; Note that the setup will use the value set by the user for any other parameter (e.g. scenario).
-
-  let FilePath "analysis//experiments//v1.4//" ;;; create folders in the model's directory before trying to load experiments
+  let FilePath "analysis//experiments//v1.4//"
   let filename (word FilePath exp-number ".txt")
+
+  if not file-exists? filename [
+    error (word "Missing parameter configuration: " filename)
+  ]
+  
   file-open filename
-  while [not file-at-end?]
-    [
-      ;;; the values of the file must follow this same order
-      set initial-num-households file-read
-      set household-initial-age-distribution (list (file-read) (file-read))
-      set max-couple-count-distribution (list (file-read) (file-read))
-      set acceptable-kinship-degree-for-couples file-read
 
-      set cdmlt-level file-read
+  carefully [
 
-      set c1-fert file-read
-      set mu-fert file-read
-      set sigma1-fert file-read
-      set sigma2-fert file-read
+    set initial-num-households file-read
 
-      set c1-women file-read
-      set mu-women file-read
-      set sigma1-women file-read
-      set sigma2-women file-read
-      set c1-men file-read
-      set mu-men file-read
-      set sigma1-men file-read
-      set sigma2-men file-read
+    set household-initial-age-distribution
+      (list file-read file-read)
 
-      set amenorrhea-period-in-days file-read
+    set max-couple-count-distribution
+      (list file-read file-read)
 
-      set carrying-capacity file-read
-      set density-effect-scaling-factor file-read
+    set acceptable-kinship-degree-for-couples file-read
 
-      set max-iterations 500
-      set max-population 5000
+    set cdmlt-level file-read
+
+    set c1-fert file-read
+    set mu-fert file-read
+    set sigma1-fert file-read
+    set sigma2-fert file-read
+
+    set c1-women file-read
+    set mu-women file-read
+    set sigma1-women file-read
+    set sigma2-women file-read
+
+    set c1-men file-read
+    set mu-men file-read
+    set sigma1-men file-read
+    set sigma2-men file-read
+
+    set amenorrhea-period-in-days file-read
+
+    set carrying-capacity file-read
+    set density-effect-scaling-factor file-read
+    
+    if not file-at-end? [
+      error "Unexpected additional parameter values."
     ]
+
+  ] [
+    let msg error-message
+    file-close
+    error (word "Error loading " filename " — " msg)
+  ]
+
   file-close
 
 end

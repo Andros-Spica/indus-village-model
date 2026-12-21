@@ -39,6 +39,8 @@ to hh_initialise-members
     let marriageAge (get-initial-marriage-age (item ?1 hh_membersSex))
     set hh_membersAge lput (min (list (hh_age + marriageAge) 100)) hh_membersAge
     set hh_membersMarriage lput 0 hh_membersMarriage ; this couple will have the 0 index
+    set hh_membersEverInUnion
+      lput true hh_membersEverInUnion
   ]
 
   if (max hh_membersAge >= length fertilityTable)

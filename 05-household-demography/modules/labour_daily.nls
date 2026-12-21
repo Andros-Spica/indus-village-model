@@ -14,12 +14,14 @@ end
 
 to-report get-labour-at-age [ age ]
 
-  let labour 1
+  if age < labour-maturity-age [
+    report (age / labour-maturity-age) ^ labour-young-exponent
+  ]
 
-  if (age < 15) [ set labour (age / 15) ^ 10 ]
+  if age > labour-senescence-age [
+    report (labour-senescence-age / age) ^ labour-old-exponent
+  ]
 
-  if (age > 45) [ set labour (45 / age) ^ 10 ]
-
-  report labour
+  report 1
 
 end

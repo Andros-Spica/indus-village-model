@@ -39,7 +39,12 @@ to hh_disolve-if-no-adults
     repeat hh_count-members
     [
       ; add children data (sex, age) to the orphan list (they are distributed among other households once aging procedures are done)
-      set orphanList lput (list (item index hh_membersSex) (item index hh_membersAge) ) orphanList
+      set orphanList lput 
+        (list 
+          (item index hh_membersSex) 
+          (item index hh_membersAge) 
+          (item index hh_membersEverInUnion)
+        ) orphanList
 
       ; and delete them from the current household (eventualy erasing it)
       hh_delete-member index
@@ -59,7 +64,9 @@ to hh_add-orphan [ orphanData ]
   set hh_membersAge lput (item 1 orphanData) hh_membersAge
   set hh_membersMarriage lput -1 hh_membersMarriage ; any orphan is assumed single
   ;(when children "marry", they will share the household with the spouse. If they are found an orphan is because the spouse is either dead or is also an orphan)
-  
+  set hh_membersEverInUnion
+    lput (item 2 orphanData) hh_membersEverInUnion
+
   if (hh_tellYourStory) [ print (word "The orphan (is female = " (item 0 orphanData) ", age = " (item 1 orphanData) ") is adopted by household " self " ( females = " hh_membersSex ", ages = " hh_membersAge ").") ]
 
 end

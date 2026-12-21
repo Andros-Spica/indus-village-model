@@ -14,6 +14,8 @@ to hh_update-members-survival
   ; get a list with true/false values flagging which members is dying during the current year
   let dying? hh_whichMembersDying
 
+  record-validation-mortality dying?
+
   ; iterate for the members from last to first, eliminating those that should be dying
   let memberIndex (hh_count-members) - 1
   repeat hh_count-members

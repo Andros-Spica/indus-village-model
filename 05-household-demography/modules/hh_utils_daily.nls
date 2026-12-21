@@ -26,6 +26,12 @@ to hh_delete-member [ index ]
   set hh_membersGestation remove-item index hh_membersGestation
   set hh_membersAmenorrhea remove-item index hh_membersAmenorrhea
 
+  set hh_membersUnionSearchStart
+    remove-item index hh_membersUnionSearchStart
+
+  set hh_membersEverInUnion
+    remove-item index hh_membersEverInUnion
+    
   if (hh_count-members = 0) [ die ] ; delete empty household
 
 end
@@ -88,7 +94,8 @@ to hh_reset-members
   set hh_membersMarriage (list)
   set hh_membersGestation (list)
   set hh_membersAmenorrhea (list)
-
+  set hh_membersUnionSearchStart (list)
+  set hh_membersEverInUnion (list)
   set hh_memberIndexesToDelete (list)
 
 end
@@ -96,5 +103,52 @@ end
 to-report get-age-in-years-old [ ageInDays ]
 
   report floor (ageInDays / year-length-in-days)
+
+end
+
+to check-union-search-state
+
+  foreach sort households [ hh ->
+
+    let ages [hh_membersAge] of hh
+    let marriages [hh_membersMarriage] of hh
+    let starts [hh_membersUnionSearchStart] of hh
+
+    if length starts != length ages [
+      error (word "Union-search list length mismatch in " hh)
+    ]
+
+    if length marriages != length ages [
+      error (word "Marriage list length mismatch in " hh)
+    ]
+
+    (foreach marriages starts [ [marriage-id search-start] ->
+
+      if search-start < -1
+        or search-start != floor search-start
+        or search-start > ticks [
+        error (word "Invalid union-search start in " hh)
+      ]
+
+      if marriage-id != -1 and search-start != -1 [
+        error (word "Married individual still seeking a union in " hh)
+      ]
+    ])
+  ]
+
+end
+
+to-report union-search-pool-size
+
+  let waiting-count 0
+
+  foreach sort households [ hh ->
+    let starts [hh_membersUnionSearchStart] of hh
+
+    set waiting-count
+      waiting-count + length (filter [s -> s >= 0] starts)
+  ]
+
+  report waiting-count
 
 end

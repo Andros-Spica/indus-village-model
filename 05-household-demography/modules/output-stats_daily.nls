@@ -51,7 +51,13 @@ to update-demography-stats
     ]
   ]
 
-  carefully [ set femaleRatio totalWomen / totalIndividuals ] [ set femaleRatio "" ]
+  ifelse totalIndividuals > 0
+  [
+    set femaleRatio totalWomen / totalIndividuals
+  ]
+  [
+    set femaleRatio ""
+  ]
 
   carefully [ set totalOrphans length orphanList ] [ set totalOrphans 0 ]
 
@@ -68,7 +74,16 @@ to update-demography-stats
   
   if (currentDayOfYear = year-length-in-days)
   [
-    carefully [ set totalPopulationGrowth 100 * (totalIndividuals - totalIndividualsLastYear) / totalIndividualsLastYear ] [ ]
+    ifelse totalIndividualsLastYear > 0
+    [
+      set totalPopulationGrowth
+        100 * (totalIndividuals - totalIndividualsLastYear)
+        / totalIndividualsLastYear
+    ]
+    [
+      set totalPopulationGrowth ""
+    ]
+
     set totalIndividualsLastYear totalIndividuals
     
     set womenBirthsLastYear womenBirthsThisYear
@@ -98,5 +113,15 @@ to reset-demography-stats-year
   set womenOutThisYear 0
   set menOutThisYear 0
   set couplesAcceptedThisYear 0
+  set couplesRejectedThisYear 0
+
+end
+
+to-report annual-or-terminal-census?
+
+  report
+    (ticks mod year-length-in-days = 0)
+    or
+    (stopCondition != 0)
 
 end

@@ -58,7 +58,8 @@ to try-to-form-couples
     ifelse (husbandIndex = -1)
     [
       ; if no husband was found within this population, create the new couple with this woman and an external man
-      create-couple-external (item womanIndex womenToMarry)
+      try-to-form-external-union
+        (item womanIndex womenToMarry)
     ]
     [
       ; if husband was found within this population, remove him from menToMarry list
@@ -70,7 +71,27 @@ to try-to-form-couples
   foreach n-values (length menToMarry) [i -> i]
   [
     manIndex ->
-    create-couple-external (item manIndex menToMarry)
+    try-to-form-external-union
+      (item manIndex menToMarry)
+  ]
+
+end
+
+to try-to-form-external-union [ singleData ]
+
+  let candidate-household item 0 singleData
+  let candidate-index item 1 singleData
+
+  let search-start
+    [item candidate-index hh_membersUnionSearchStart]
+      of candidate-household
+
+  if search-start < 0 [
+    error "External-union attempt for an individual not seeking a union."
+  ]
+
+  if (ticks - search-start) >= union-search-duration-in-days [
+    create-couple-external singleData
   ]
 
 end
@@ -98,6 +119,14 @@ to-report create-couple [ womanData manData ]
   ; first, test if new couple vulnerates any tabu
   ifelse (couple-is-acceptable womanHousehold manHousehold)
   [
+    ask womanHousehold [
+      record-validation-union womanIndex
+    ]
+
+    ask manHousehold [
+      record-validation-union manIndex
+    ]
+
     if (residence-rule = "patrilocal-patrilineal")
     [
       ask manHousehold
@@ -129,24 +158,43 @@ end
 
 to-report couple-is-acceptable [ womanHousehold manHousehold ]
 
-  ; two options:
-  ; 1. not at the same household,
-  ; 2. not of the same lineage
+  ; Members of the same household cannot form a union.
+  if womanHousehold = manHousehold [
+    report false
+  ]
 
-  ; case 1 (simple): woman and man are in the same household
-  ;if (womanHousehold = manHousehold) [ report false ]
+  let woman-lineage [hh_lineage] of womanHousehold
+  let man-lineage [hh_lineage] of manHousehold
 
-  ; case 2 (complex, more flexible/general, includes case 1):
-  ; woman and man share the same lineage (greater risk of inbreeding)
-  report (get-kinship-degree womanHousehold manHousehold > acceptable-kinship-degree-for-couples)
+  ; Every household must have an explicit lineage.
+  if (empty? woman-lineage) or (empty? man-lineage) [
+    error "Cannot assess union acceptability: empty household lineage."
+  ]
+
+  ; Different founders mean no shared ancestry in the represented lineage.
+  ; By model assumption, these households are unrelated.
+  if (first woman-lineage) != (first man-lineage) [
+    report true
+  ]
+
+  ; Within a shared founder lineage, apply distance rule.
+  report
+    (get-kinship-degree womanHousehold manHousehold)
+      > acceptable-kinship-degree-for-couples
 
 end
 
 to create-couple-external [ singleData ]
 
+  if not allow-external-unions? [ stop ]
+
   let singleHousehold item 0 singleData
   let singleIndex item 1 singleData
   let singleSex [item singleIndex hh_membersSex] of singleHousehold
+  
+  ask singleHousehold [
+    record-validation-union singleIndex
+  ]
 
 ;  print (word "Member " singleIndex " in " singleHousehold " (ages = " [hh_membersAge] of singleHousehold ", sex = " [hh_membersSex] of singleHousehold ") is marring outside the system."  )
 
@@ -217,26 +265,44 @@ end
 
 to hh_set-members-to-marry
 
-  ; applies age-specific nuptiality rates
+  foreach hh_membersIndexes [ memberIndex ->
 
-  ; iterate for each member, finding which one is marrying during the current year, according to age cohort and sex
-  foreach hh_membersIndexes
-  [
-    memberIndex ->
-    if (item memberIndex hh_membersMarriage = -1) ; member is not married
+    ifelse (item memberIndex hh_membersMarriage = -1)
     [
-      let sex item memberIndex hh_membersSex
+      ; Draw only for unmarried individuals not already searching.
+      if (item memberIndex hh_membersUnionSearchStart = -1) [
 
-      if (random-float 1 < get-nuptiality-prob-of-day sex (item memberIndex hh_membersAge))  ; passes nuptiality test according to age
-      [
-        ifelse (sex)
-        [
-          set womenToMarry lput (list self memberIndex) womenToMarry
-        ]
-        [
-          set menToMarry lput (list self memberIndex) menToMarry
+        let female? item memberIndex hh_membersSex
+
+        if (random-float 1 <
+            get-nuptiality-prob-of-day
+              female?
+              (item memberIndex hh_membersAge)) [
+
+          set hh_membersUnionSearchStart
+            replace-item memberIndex
+              hh_membersUnionSearchStart ticks
         ]
       ]
+
+      ; Both new and existing candidates enter today's temporary lists.
+      if (item memberIndex hh_membersUnionSearchStart >= 0) [
+
+        ifelse (item memberIndex hh_membersSex)
+        [
+          set womenToMarry
+            lput (list self memberIndex) womenToMarry
+        ]
+        [
+          set menToMarry
+            lput (list self memberIndex) menToMarry
+        ]
+      ]
+    ]
+    [
+      ; Married individuals cannot remain candidates.
+      set hh_membersUnionSearchStart
+        replace-item memberIndex hh_membersUnionSearchStart -1
     ]
   ]
 
@@ -292,6 +358,10 @@ to hh_household-fission [ selfIndex spouseData ]
     set hh_membersMarriage lput 0 hh_membersMarriage ; 0 because this is the first couple of the new household
     set hh_membersMarriage lput 0 hh_membersMarriage
 
+    ; Both members of this newly founded household are now married.
+    set hh_membersUnionSearchStart
+      n-values (length hh_membersAge) [-1]
+    
     ; initialise list of members to delete (used during apply-nuptiality)
     set hh_memberIndexesToDelete (list)
 
@@ -313,6 +383,16 @@ to hh_add-couple [ selfIndex spouseData ]
   set hh_membersMarriage replace-item selfIndex hh_membersMarriage newCoupleIndex ; update self's marriage status
   set hh_membersMarriage lput newCoupleIndex hh_membersMarriage ; add another corresponding to the spouse
 
+  ; The resident partner and the appended spouse are now married.
+  set hh_membersUnionSearchStart
+    replace-item selfIndex hh_membersUnionSearchStart -1
+
+  set hh_membersUnionSearchStart
+    replace-item
+      (length hh_membersUnionSearchStart - 1)
+      hh_membersUnionSearchStart
+      -1
+
 end
 
 to hh_add-spouse [ selfIndex spouseData ]
@@ -328,6 +408,12 @@ to hh_add-spouse [ selfIndex spouseData ]
     ; new spouse assumed to never be gestating or lactating
     set hh_membersGestation lput 0 hh_membersGestation
     set hh_membersAmenorrhea lput 0 hh_membersAmenorrhea
+
+    set hh_membersUnionSearchStart
+      lput -1 hh_membersUnionSearchStart
+
+    set hh_membersEverInUnion
+      lput true hh_membersEverInUnion
 
     if (hh_tellYourStory) [ print (word "New spouse added to household " self ": is female = " (last hh_membersSex) ", age = " (last hh_membersAge) ".") ]
   ]
@@ -351,6 +437,16 @@ to hh_add-member-from [ memberData ]
   set hh_membersGestation lput item index ([hh_membersGestation] of aHousehold) hh_membersGestation
   set hh_membersAmenorrhea lput item index ([hh_membersAmenorrhea] of aHousehold) hh_membersAmenorrhea
 
+  set hh_membersUnionSearchStart
+    lput
+      (item index ([hh_membersUnionSearchStart] of aHousehold))
+      hh_membersUnionSearchStart
+
+  set hh_membersEverInUnion
+    lput
+      (item index ([hh_membersEverInUnion] of aHousehold))
+      hh_membersEverInUnion
+      
   ; add member to deletion queue of original parent household
   ask aHousehold
   [

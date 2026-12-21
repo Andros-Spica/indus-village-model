@@ -1,3 +1,5 @@
+;;; 1. Mean household size and median age
+
 to-report mean-household-size
 
   ; Mean residents per extant household at the current census.
@@ -10,6 +12,19 @@ to-report mean-household-size
   report totalIndividuals / totalHouseholds
 
 end
+
+to-report median-population-age
+
+  if totalIndividuals = 0 [
+    report ""
+  ]
+
+  report median
+    (sentence womenAgeStructure menAgeStructure)
+
+end
+
+;;; 2. External-union rates and external share of unions
 
 to setup-union-validation [ start-year duration-years steps-per-year ]
 
@@ -68,7 +83,6 @@ to-report validation-observed-years
   report validation-observed-steps / validation-steps-per-year
 end
 
-
 to-report validation-window-complete?
   report validation-observed-steps =
     (validation-end-step - validation-start-step)
@@ -104,5 +118,779 @@ to-report external-union-share
   if all-unions = 0 [ report "" ]
 
   report external-unions / all-unions
+
+end
+
+;;; 3. Realised ASFRs and TFR
+
+to setup-fertility-validation
+
+  ; Match the age coverage of the demographic tables.
+  ; The final entry is an open-ended age bin.
+  let number-of-age-bins
+    max (list (length fertilityTable) (length mortalityTable-women))
+
+  if number-of-age-bins < 51 [
+    error "Fertility validation requires age coverage through at least age 50."
+  ]
+
+  set validation-births-by-maternal-age
+    n-values number-of-age-bins [0]
+
+  set validation-female-person-years-by-age
+    n-values number-of-age-bins [0]
+
+  set validation-daughters-by-maternal-age
+    n-values (length validation-births-by-maternal-age) [0]
+
+end
+
+to-report validation-window-active?
+
+  report ticks >= validation-start-step
+    and ticks < validation-end-step
+
+end
+
+to-report validation-age-bin [ age-in-model-units ]
+
+  if age-in-model-units < 0 [
+    error "Negative age encountered in demographic validation."
+  ]
+
+  let completed-years
+    floor (age-in-model-units / validation-steps-per-year)
+
+  let last-bin
+    (length validation-births-by-maternal-age) - 1
+
+  report min (list completed-years last-bin)
+
+end
+
+to-report validation-female-age-counts
+
+  let age-counts
+    n-values (length validation-female-person-years-by-age) [0]
+
+  ; Deterministic traversal: no additional random draws or shuffled asks.
+  foreach sort households [ hh ->
+
+    let member-ages [hh_membersAge] of hh
+    let member-sexes [hh_membersSex] of hh
+
+    (foreach member-ages member-sexes
+      [ [member-age female?] ->
+
+        if female? [
+          let age-bin validation-age-bin member-age
+
+          set age-counts replace-item age-bin age-counts
+            ((item age-bin age-counts) + 1)
+        ]
+      ])
+  ]
+
+  report age-counts
+
+end
+
+to record-validation-birth [
+  maternal-age-in-model-units
+  newborn-female?
+]
+
+  if validation-window-active? [
+
+    let age-bin
+      validation-age-bin maternal-age-in-model-units
+
+    set validation-births-by-maternal-age
+      replace-item age-bin
+        validation-births-by-maternal-age
+        ((item age-bin validation-births-by-maternal-age) + 1)
+
+    if newborn-female? [
+      set validation-daughters-by-maternal-age
+        replace-item age-bin
+          validation-daughters-by-maternal-age
+          ((item age-bin validation-daughters-by-maternal-age) + 1)
+    ]
+  ]
+
+end
+
+to record-fertility-exposure [ female-counts-at-start ]
+
+  if validation-window-active? [
+    let female-counts-at-end validation-female-age-counts
+
+    set validation-female-person-years-by-age
+      (map
+        [ [accumulated start-count end-count] ->
+          accumulated
+          + ((start-count + end-count) / 2)
+          / validation-steps-per-year
+        ]
+        validation-female-person-years-by-age
+        female-counts-at-start
+        female-counts-at-end)
+  ]
+
+end
+
+to-report realised-asfr [ lower-age upper-age ]
+
+  ; Age interval is [lower-age, upper-age).
+  ; Result is births per woman-year, not per 1,000 woman-years.
+
+  if lower-age < 0
+    or upper-age <= lower-age
+    or lower-age != floor lower-age
+    or upper-age != floor upper-age [
+    error "ASFR bounds must define a positive interval of whole ages."
+  ]
+
+  ; Exclude the final open-ended bin from finite age intervals.
+  if upper-age > (length validation-births-by-maternal-age - 1) [
+    error "ASFR interval extends into the open-ended age bin."
+  ]
+
+  let births sum
+    (sublist validation-births-by-maternal-age
+      lower-age upper-age)
+
+  let exposure sum
+    (sublist validation-female-person-years-by-age
+      lower-age upper-age)
+
+  if exposure = 0 [ report "" ]
+
+  report births / exposure
+
+end
+
+to-report realised-tfr-15-49
+
+  ; Conventional five-year groups: 15–19, ..., 45–49.
+  let age-group-starts [15 20 25 30 35 40 45]
+
+  let rates map
+    [ lower-age -> realised-asfr lower-age (lower-age + 5) ]
+    age-group-starts
+
+  ; Missing exposure in any group makes the full TFR undefined.
+  if member? "" rates [ report "" ]
+
+  report 5 * sum rates
+
+end
+
+;;; 4. Realised mortality and e_0
+
+to setup-mortality-validation
+
+  ; Single-year ages; the final bin is open-ended.
+  let number-of-age-bins
+    max (list
+      (length mortalityTable-women)
+      (length mortalityTable-men))
+
+  set validation-female-mortality-trials-by-age
+    n-values number-of-age-bins [0]
+
+  set validation-male-mortality-trials-by-age
+    n-values number-of-age-bins [0]
+
+  set validation-female-deaths-by-age
+    n-values number-of-age-bins [0]
+
+  set validation-male-deaths-by-age
+    n-values number-of-age-bins [0]
+
+end
+
+to record-validation-mortality [ death-flags ]
+
+  if validation-window-active? [
+
+    let last-bin
+      (length validation-female-deaths-by-age) - 1
+
+    (foreach hh_membersIndexes death-flags
+      [ [member-index dies?] ->
+
+        ; Age at the start of the mortality interval:
+        ; subtract one year in annual models, one day in daily models.
+        let interval-start-age
+          (item member-index hh_membersAge) - 1
+
+        if interval-start-age < 0 [
+          error "Negative interval-start age in mortality validation."
+        ]
+
+        let age-bin min (list
+          (floor (interval-start-age / validation-steps-per-year))
+          last-bin)
+
+        ifelse (item member-index hh_membersSex)
+        [
+          set validation-female-mortality-trials-by-age
+            replace-item age-bin
+              validation-female-mortality-trials-by-age
+              ((item age-bin
+                validation-female-mortality-trials-by-age) + 1)
+
+          if dies? [
+            set validation-female-deaths-by-age
+              replace-item age-bin validation-female-deaths-by-age
+                ((item age-bin validation-female-deaths-by-age) + 1)
+          ]
+        ]
+        [
+          set validation-male-mortality-trials-by-age
+            replace-item age-bin
+              validation-male-mortality-trials-by-age
+              ((item age-bin
+                validation-male-mortality-trials-by-age) + 1)
+
+          if dies? [
+            set validation-male-deaths-by-age
+              replace-item age-bin validation-male-deaths-by-age
+                ((item age-bin validation-male-deaths-by-age) + 1)
+          ]
+        ]
+      ])
+  ]
+
+end
+
+to-report realised-mortality-step-probabilities [ female? ]
+
+  let trials validation-male-mortality-trials-by-age
+  let deaths validation-male-deaths-by-age
+
+  if female? [
+    set trials validation-female-mortality-trials-by-age
+    set deaths validation-female-deaths-by-age
+  ]
+
+  report (map
+    [ [r d] ->
+      ifelse-value (r > 0) [d / r] [""]
+    ]
+    trials deaths)
+
+end
+
+to-report realised-mortality-qx [ female? ]
+
+  let probabilities
+    realised-mortality-step-probabilities female?
+
+  report map
+    [ p ->
+      ifelse-value (is-number? p)
+        [1 - ((1 - p) ^ validation-steps-per-year)]
+        [""]
+    ]
+    probabilities
+
+end
+
+to-report realised-mortality-person-years [ female? ]
+
+  let trials validation-male-mortality-trials-by-age
+  let deaths validation-male-deaths-by-age
+
+  if female? [
+    set trials validation-female-mortality-trials-by-age
+    set deaths validation-female-deaths-by-age
+  ]
+
+  report (map
+    [ [r d] ->
+      (r - (0.5 * d)) / validation-steps-per-year
+    ]
+    trials deaths)
+
+end
+
+to-report realised-mortality-mx [ female? ]
+
+  let deaths validation-male-deaths-by-age
+
+  if female? [
+    set deaths validation-female-deaths-by-age
+  ]
+
+  let exposure realised-mortality-person-years female?
+
+  report (map
+    [ [d ex] ->
+      ifelse-value (ex > 0) [d / ex] [""]
+    ]
+    deaths exposure)
+
+end
+
+to-report realised-e0 [ female? ]
+
+  let probabilities
+    realised-mortality-step-probabilities female?
+
+  let survivors 1
+  let life-years 0
+  let age-index 0
+
+  while [
+    age-index < length probabilities
+    and survivors > 0
+  ] [
+
+    let p item age-index probabilities
+
+    if not (is-number? p) [
+      report ""
+    ]
+
+    let final-bin?
+      age-index = (length probabilities - 1)
+
+    ; The final bin is open-ended.
+    ; Only close it here if mortality is certain at the next trial.
+    if final-bin? and p != 1 [
+      report ""
+    ]
+
+    let annual-q
+      1 - ((1 - p) ^ validation-steps-per-year)
+
+    let years-lived-per-entrant 1
+
+    if p > 0 [
+      set years-lived-per-entrant
+        (annual-q / p)
+        * (1 - (0.5 * p))
+        / validation-steps-per-year
+    ]
+
+    set life-years
+      life-years + survivors * years-lived-per-entrant
+
+    set survivors survivors * (1 - annual-q)
+
+    set age-index age-index + 1
+  ]
+
+  if survivors > 0 [
+    report ""
+  ]
+
+  report life-years
+
+end
+
+;;; 5. NRR
+;;; (code is also present in record-validation-birth)
+to-report realised-grr-15-49
+
+  let grr 0
+
+  foreach (range 15 50) [ age-index ->
+
+    let exposure
+      item age-index validation-female-person-years-by-age
+
+    if exposure <= 0 [
+      report ""
+    ]
+
+    let daughters
+      item age-index validation-daughters-by-maternal-age
+
+    set grr grr + daughters / exposure
+  ]
+
+  report grr
+
+end
+
+to-report realised-nrr-15-49
+
+  let probabilities
+    realised-mortality-step-probabilities true
+
+  let steps-per-year validation-steps-per-year
+  let survivors 1
+  let nrr 0
+  let age-index 0
+
+  while [age-index < 50 and survivors > 0] [
+
+    let p item age-index probabilities
+
+    ; No mortality trials means unknown survival at this age.
+    if not (is-number? p) [
+      report ""
+    ]
+
+    let annual-survival
+      (1 - p) ^ steps-per-year
+
+    let annual-q
+      1 - annual-survival
+
+    ; Person-years lived in this age interval per entrant,
+    ; assuming deaths occur midway through each model timestep.
+    let years-lived-per-entrant 1
+
+    if p > 0 [
+      set years-lived-per-entrant
+        (annual-q / p)
+        * (1 - (0.5 * p))
+        / steps-per-year
+    ]
+
+    let cohort-person-years
+      survivors * years-lived-per-entrant
+
+    if age-index >= 15 [
+
+      let exposure
+        item age-index validation-female-person-years-by-age
+
+      if exposure <= 0 [
+        report ""
+      ]
+
+      let daughters
+        item age-index validation-daughters-by-maternal-age
+
+      let daughter-fertility-rate
+        daughters / exposure
+
+      set nrr
+        nrr + cohort-person-years * daughter-fertility-rate
+    ]
+
+    set survivors survivors * annual-survival
+    set age-index age-index + 1
+  ]
+
+  report nrr
+
+end
+
+;;; 	Mean age at first union
+
+to setup-first-union-validation
+
+  set validation-first-union-ages-women []
+  set validation-first-union-ages-men []
+
+end
+
+to record-validation-union [ member-index ]
+
+  if not (item member-index hh_membersEverInUnion) [
+
+    if validation-window-active? [
+
+      ; Age at actual union formation, expressed in years.
+      ; Preserve fractional years in daily versions.
+      let age-at-union
+        (item member-index hh_membersAge)
+        / validation-steps-per-year
+
+      ifelse (item member-index hh_membersSex)
+      [
+        set validation-first-union-ages-women
+          lput age-at-union validation-first-union-ages-women
+      ]
+      [
+        set validation-first-union-ages-men
+          lput age-at-union validation-first-union-ages-men
+      ]
+    ]
+
+    ; Update lifetime history even outside the observation window.
+    set hh_membersEverInUnion
+      replace-item member-index hh_membersEverInUnion true
+  ]
+
+end
+
+to-report mean-age-at-first-union-women
+
+  if empty? validation-first-union-ages-women [
+    report ""
+  ]
+
+  report mean validation-first-union-ages-women
+
+end
+
+
+to-report mean-age-at-first-union-men
+
+  if empty? validation-first-union-ages-men [
+    report ""
+  ]
+
+  report mean validation-first-union-ages-men
+
+end
+
+;;; 	Growth and stable-age comparison
+
+to setup-growth-validation
+
+  ; -1 indicates that the observation window has not started.
+  set validation-growth-start-population -1
+  set validation-growth-end-population -1
+
+  set validation-growth-births 0
+  set validation-growth-deaths 0
+
+  set validation-age-censuses []
+
+end
+
+to record-validation-age-census [ census-step ]
+
+  let census-year census-step / validation-steps-per-year
+
+  ; Avoid duplicating a census when a stopping event coincides
+  ; with an annual observation.
+  let already-recorded? false
+
+  if not empty? validation-age-censuses [
+    set already-recorded?
+      (item 0 (last validation-age-censuses)) = census-year
+  ]
+
+  if not already-recorded? [
+
+    let number-of-age-bins
+      length validation-female-mortality-trials-by-age
+
+    let female-counts n-values number-of-age-bins [0]
+    let male-counts n-values number-of-age-bins [0]
+    let last-bin number-of-age-bins - 1
+
+    foreach sort households [ hh ->
+
+      let member-ages [hh_membersAge] of hh
+      let member-sexes [hh_membersSex] of hh
+
+      (foreach member-ages member-sexes
+        [ [member-age female?] ->
+
+          let age-bin min (list
+            (floor (member-age / validation-steps-per-year))
+            last-bin)
+
+          ifelse female?
+          [
+            set female-counts
+              replace-item age-bin female-counts
+                ((item age-bin female-counts) + 1)
+          ]
+          [
+            set male-counts
+              replace-item age-bin male-counts
+                ((item age-bin male-counts) + 1)
+          ]
+        ])
+    ]
+
+    set validation-age-censuses
+      lput
+        (list census-year female-counts male-counts)
+        validation-age-censuses
+  ]
+
+end
+
+to begin-growth-validation
+
+  if validation-window-active?
+    and validation-growth-start-population = -1 [
+
+    set validation-growth-start-population totalIndividuals
+    set validation-growth-end-population totalIndividuals
+
+    record-validation-age-census ticks
+  ]
+
+end
+
+to record-growth-validation [ interval-births interval-deaths ]
+
+  if validation-window-active? [
+
+    set validation-growth-end-population totalIndividuals
+
+    set validation-growth-births
+      validation-growth-births + interval-births
+
+    set validation-growth-deaths
+      validation-growth-deaths + interval-deaths
+
+    ; Called before tick, so the resulting census belongs to ticks + 1.
+    let completed-step ticks + 1
+
+    if ((completed-step - validation-start-step)
+        mod validation-steps-per-year) = 0 [
+
+      record-validation-age-census completed-step
+    ]
+  ]
+
+end
+
+to finish-growth-validation
+
+  if validation-window-active? and stopCondition != 0 [
+    record-validation-age-census (ticks + 1)
+  ]
+
+end
+
+to-report realised-log-growth-rate
+
+  if validation-growth-start-population <= 0
+    or validation-growth-end-population <= 0 [
+    report ""
+  ]
+
+  let elapsed-years validation-observed-years
+
+  if elapsed-years <= 0 [
+    report ""
+  ]
+
+  report
+    (ln (validation-growth-end-population
+      / validation-growth-start-population))
+    / elapsed-years
+
+end
+
+to-report realised-annual-growth-percent
+
+  let r realised-log-growth-rate
+
+  if not (is-number? r) [
+    report ""
+  ]
+
+  report 100 * ((exp r) - 1)
+
+end
+
+to-report realised-natural-increase-rate
+
+  if validation-person-years <= 0 [
+    report ""
+  ]
+
+  report 1000
+    * (validation-growth-births - validation-growth-deaths)
+    / validation-person-years
+
+end
+
+to-report realised-net-migration-rate
+
+  if validation-person-years <= 0 [
+    report ""
+  ]
+
+  let arrivals
+    (item 0 validation-union-flows)
+    + (item 1 validation-union-flows)
+
+  let departures
+    (item 2 validation-union-flows)
+    + (item 3 validation-union-flows)
+
+  report 1000 * (arrivals - departures)
+    / validation-person-years
+
+end
+
+to-report validation-population-balance-residual
+
+  if validation-growth-start-population < 0 [
+    report ""
+  ]
+
+  let arrivals
+    (item 0 validation-union-flows)
+    + (item 1 validation-union-flows)
+
+  let departures
+    (item 2 validation-union-flows)
+    + (item 3 validation-union-flows)
+
+  let expected-change
+    validation-growth-births
+    - validation-growth-deaths
+    + arrivals
+    - departures
+
+  report
+    (validation-growth-end-population
+      - validation-growth-start-population)
+    - expected-change
+
+end
+
+to-report validation-age-structure-change [ female? ]
+
+  if length validation-age-censuses < 2 [
+    report ""
+  ]
+
+  let sex-position 2
+  if female? [ set sex-position 1 ]
+
+  let initial-counts
+    item sex-position (first validation-age-censuses)
+
+  let final-counts
+    item sex-position (last validation-age-censuses)
+
+  let initial-total sum initial-counts
+  let final-total sum final-counts
+
+  if initial-total = 0 or final-total = 0 [
+    report ""
+  ]
+
+  report 0.5 * sum
+    (map
+      [ [initial-count final-count] ->
+        abs (
+          final-count / final-total
+          - initial-count / initial-total
+        )
+      ]
+      initial-counts final-counts)
+
+end
+
+to-report validation-summary-due?
+
+  report
+    (ticks = validation-end-step)
+    or
+    (
+      stopCondition != 0
+      and ticks > validation-start-step
+      and ticks < validation-end-step
+    )
 
 end

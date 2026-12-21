@@ -14,12 +14,14 @@ end
 
 to-report get-carrying-capacity-demand-at-age [ age ]
 
-  let my-carrying-capacity-demand 1
+  if age < demand-maturity-age [
+    report (age / demand-maturity-age) ^ demand-young-exponent
+  ]
 
-  if (age < 15) [ set my-carrying-capacity-demand (age / 15) ^ 1.2 ]
+  if age > demand-senescence-age [
+    report (demand-senescence-age / age) ^ demand-old-exponent
+  ]
 
-  if (age > 45) [ set my-carrying-capacity-demand (45 / age) ^ 2 ]
-
-  report my-carrying-capacity-demand
+  report 1
 
 end

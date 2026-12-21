@@ -40,13 +40,15 @@ to hh_disolve-if-no-adults
     [
       ; add children data (sex, age, gestation, amenorrhea) to the orphan list (they are distributed among other households once aging procedures are done)
       set orphanList lput
-      (list
-        (item index hh_membersSex)
-        (item index hh_membersAge)
-        (item index hh_membersGestation)
-        (item index hh_membersAmenorrhea)
-      )
-      orphanList
+        (list
+          (item index hh_membersSex)
+          (item index hh_membersAge)
+          (item index hh_membersGestation)
+          (item index hh_membersAmenorrhea)
+          (item index hh_membersUnionSearchStart)
+          (item index hh_membersEverInUnion)
+        )
+        orphanList
 
       ; and delete them from the current household (eventualy erasing it)
       hh_delete-member index
@@ -60,7 +62,8 @@ end
 to hh_add-orphan [ orphanData ]
 
   ; add an orphan child to the household
-  ; orphanData is assumed to be: [ <sex> <age> ]
+  ; orphanData is assumed to be: 
+  ; [sex age gestation amenorrhea union-search-start ever-in-union]
 
   set hh_membersSex lput (item 0 orphanData) hh_membersSex
   set hh_membersAge lput (item 1 orphanData) hh_membersAge
@@ -69,6 +72,12 @@ to hh_add-orphan [ orphanData ]
   ; girls (women under maturity age) are assumed not to be in gestation or amenorrhea states
   set hh_membersGestation lput (item 2 orphanData) hh_membersGestation
   set hh_membersAmenorrhea lput (item 3 orphanData) hh_membersAmenorrhea
+
+  set hh_membersUnionSearchStart
+    lput (item 4 orphanData) hh_membersUnionSearchStart
+
+  set hh_membersEverInUnion
+    lput (item 5 orphanData) hh_membersEverInUnion
 
   if (hh_tellYourStory) [ print (word "The orphan (is female = " (item 0 orphanData) ", age = " (item 1 orphanData) ") is adopted by household " self " ( females = " hh_membersSex ", ages = " hh_membersAge ").") ]
 

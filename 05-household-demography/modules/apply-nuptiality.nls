@@ -98,6 +98,14 @@ to-report create-couple [ womanData manData ]
   ; first, test if new couple vulnerates any tabu
   ifelse (couple-is-acceptable womanHousehold manHousehold)
   [
+    ask womanHousehold [
+      record-validation-union womanIndex
+    ]
+
+    ask manHousehold [
+      record-validation-union manIndex
+    ]
+
     if (residence-rule = "patrilocal-patrilineal")
     [
       ask manHousehold
@@ -128,24 +136,43 @@ end
 
 to-report couple-is-acceptable [ womanHousehold manHousehold ]
 
-  ; two options:
-  ; 1. not at the same household,
-  ; 2. not of the same lineage
+  ; Members of the same household cannot form a union.
+  if womanHousehold = manHousehold [
+    report false
+  ]
 
-  ; case 1 (simple): woman and man are in the same household
-  ;if (womanHousehold = manHousehold) [ report false ]
+  let woman-lineage [hh_lineage] of womanHousehold
+  let man-lineage [hh_lineage] of manHousehold
 
-  ; case 2 (complex, more flexible/general, includes case 1):
-  ; woman and man share the same lineage (greater risk of inbreeding)
-  report (get-kinship-degree womanHousehold manHousehold > acceptable-kinship-degree-for-couples)
+  ; Every household must have an explicit lineage.
+  if (empty? woman-lineage) or (empty? man-lineage) [
+    error "Cannot assess union acceptability: empty household lineage."
+  ]
+
+  ; Different founders mean no shared ancestry in the represented lineage.
+  ; By model assumption, these households are unrelated.
+  if (first woman-lineage) != (first man-lineage) [
+    report true
+  ]
+
+  ; Within a shared founder lineage, apply distance rule.
+  report
+    (get-kinship-degree womanHousehold manHousehold)
+      > acceptable-kinship-degree-for-couples
 
 end
 
 to create-couple-external [ singleData ]
 
+  if not allow-external-unions? [ stop ]
+
   let singleHousehold item 0 singleData
   let singleIndex item 1 singleData
   let singleSex [item singleIndex hh_membersSex] of singleHousehold
+  
+  ask singleHousehold [
+    record-validation-union singleIndex
+  ]
 
 ;  print (word "Member " singleIndex " in " singleHousehold " (ages = " [hh_membersAge] of singleHousehold ", sex = " [hh_membersSex] of singleHousehold ") is marring outside the system."  )
 
@@ -324,6 +351,8 @@ to hh_add-spouse [ selfIndex spouseData ]
     let spouse-sex (not item selfIndex hh_membersSex) ; opposite sex from selfIndex's
     set hh_membersAge lput (get-initial-marriage-age spouse-sex) hh_membersAge
     set hh_membersSex lput spouse-sex hh_membersSex
+    set hh_membersEverInUnion
+      lput true hh_membersEverInUnion
 
     if (hh_tellYourStory) [ print (word "New spouse added to household " self ": is female = " (last hh_membersSex) ", age = " (last hh_membersAge) ".") ]
   ]
@@ -345,6 +374,11 @@ to hh_add-member-from [ memberData ]
   set hh_membersAge lput item index ([hh_membersAge] of aHousehold) hh_membersAge
   set hh_membersSex lput item index ([hh_membersSex] of aHousehold) hh_membersSex
 
+  set hh_membersEverInUnion
+    lput
+      (item index ([hh_membersEverInUnion] of aHousehold))
+      hh_membersEverInUnion
+      
   ; add member to deletion queue of original parent household
   ask aHousehold
   [

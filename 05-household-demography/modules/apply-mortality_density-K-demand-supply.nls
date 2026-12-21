@@ -55,7 +55,7 @@ to-report hh_whichMembersDying
   [
     memberIndex ->
     (random-float 1 <
-      get-mortality-prob-from-table
+      get-mortality-prob
         (item memberIndex hh_membersSex)
         ((item memberIndex hh_membersAge) - 1))
   ] hh_membersIndexes

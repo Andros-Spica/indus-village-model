@@ -50,9 +50,23 @@ to update-demography-stats
     ]
   ]
 
-  carefully [ set totalPopulationGrowth 100 * (totalIndividuals - oldTotalIndividual) / oldTotalIndividual ] [ ]
+  ifelse oldTotalIndividual > 0
+  [
+    set totalPopulationGrowth
+      100 * (totalIndividuals - oldTotalIndividual)
+      / oldTotalIndividual
+  ]
+  [
+    set totalPopulationGrowth ""
+  ]
 
-  carefully [ set femaleRatio totalWomen / totalIndividuals ] [ set femaleRatio "" ]
+  ifelse totalIndividuals > 0
+  [
+    set femaleRatio totalWomen / totalIndividuals
+  ]
+  [
+    set femaleRatio ""
+  ]
 
   carefully [ set totalOrphans length orphanList ] [ set totalOrphans 0 ]
 

@@ -23,7 +23,9 @@ to hh_delete-member [ index ]
   set hh_membersMarriage remove-item index hh_membersMarriage
   ; if the member was married, it will imply that there will be an odd number of married members,
   ; thus discounting a couple in hh_count-couples
-
+  set hh_membersEverInUnion
+    remove-item index hh_membersEverInUnion
+    
   if (hh_count-members = 0) [ die ] ; delete empty household
 
 end
@@ -78,7 +80,7 @@ to hh_reset-members
   set hh_membersAge (list)
   set hh_membersSex (list)
   set hh_membersMarriage (list)
-
+  set hh_membersEverInUnion (list)
   set hh_memberIndexesToDelete (list)
 
 end

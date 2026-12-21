@@ -22,6 +22,9 @@ to setup
 
   update-demography-stats
 
+  set totalIndividualsLastYear totalIndividuals
+  set totalPopulationGrowth ""
+
   ; --- tick ---------------------------------
 
   reset-ticks
@@ -33,6 +36,14 @@ to setup
     validation-duration-years
     year-length-in-days
 
+  setup-fertility-validation
+
+  setup-mortality-validation
+
+  setup-first-union-validation
+
+  setup-growth-validation
+  
 end
 
 to set-constants
@@ -45,8 +56,6 @@ to set-constants
   set maturity-age-in-years 15
 
   set gestation-period-in-days 280 ; 280 (40 weeks)
-  
-  set max-iterations-in-days (max-iterations * year-length-in-days)
 
 end
 
@@ -54,16 +63,23 @@ to set-parameters
 
   ; set random seed
   random-seed SEED
+  
+  ;;; convert time scale in parameters
+  set max-iterations-in-days (max-iterations * year-length-in-days)
 
-  ; check parameters values
-  parameters-check1
-
-  ;;; setup parameters depending on the type of experiment
+  ;;; string type inputs (vector of values)
   set household-initial-age-distribution read-from-string ( word "[" par_household-initial-age-distribution "]")
   set max-couple-count-distribution read-from-string ( word "[" par_max-couple-count-distribution "]")
+  check-integer-range-parameter
+    "household-initial-age-distribution"
+    household-initial-age-distribution
+    0
+  check-integer-range-parameter
+    "max-couple-count-distribution"
+    max-couple-count-distribution
+    1
 
-  set amenorrhea-period-in-days amenorrhea-period-in-weeks * 7 ; conversion from weeks to days
-
+  ;;; setup parameters depending on the type of experiment
   if (type-of-experiment = "user-defined")
   [
     ;;; load parameters from user interface
@@ -95,7 +111,7 @@ to set-parameters
     set cdmlt-level 1 + random 25
     set coale-demeny-region item random 4 (list "west" "east" "south" "north")
     set c1-fert max (list 1E-6 (random-float 1))
-    set mu-fert maturity-age-in-years + (random 40 - maturity-age-in-years)
+    set mu-fert maturity-age-in-years + random (40 - maturity-age-in-years)
     set sigma1-fert max (list 1E-6 (random-float (mu-fert - maturity-age-in-years)))
     set sigma2-fert max (list 1E-6 (random-float ((30 + maturity-age-in-years) - mu-fert)))
     set residence-rule item random 2 (list "patrilocal-patrilineal" "matrilocal-matrilineal")
@@ -109,43 +125,18 @@ to set-parameters
     set sigma2-women max (list 1E-6 (random-float (40 - mu-women)))
     set sigma2-men max (list 1E-6 (random-float (40 - mu-men)))
   ]
+
+  set amenorrhea-period-in-days amenorrhea-period-in-weeks * 7 ; conversion from weeks to days
+
   if (type-of-experiment = "defined by exp-number")
   [
     load-experiment
+
+    set amenorrhea-period-in-weeks round (amenorrhea-period-in-days / 7) ; conversion from days to weeks
   ]
 
   ; check parameters values
-  parameters-check2
-
-end
-
-to parameters-check1
-
-  ;;; check if values were reset to 0
-  ;;; and set default values
-  if (par_initial-num-households = 0)               [ set par_initial-num-households               25 ]
-
-  if (cdmlt-level = 0)                          [ set cdmlt-level                           8 ]
-  if (c1-fert = 0)                              [ set c1-fert                               0.9 ]
-  if (c1-women = 0)                             [ set c1-women                              0.9 ]
-  if (c1-men = 0)                               [ set c1-men                                0.8 ]
-  if (mu-fert = 0)                              [ set mu-fert                              23 ]
-  if (mu-women = 0)                             [ set mu-women                             18 ]
-  if (mu-men = 0)                               [ set mu-men                               22 ]
-  if (sigma1-fert = 0)                          [ set sigma1-fert                           5 ]
-  if (sigma1-women = 0)                         [ set sigma1-women                          5 ]
-  if (sigma1-men = 0)                           [ set sigma1-men                            5 ]
-  if (sigma2-fert = 0)                          [ set sigma2-fert                          13 ]
-  if (sigma2-women = 0)                         [ set sigma2-women                          8 ]
-  if (sigma2-men = 0)                           [ set sigma2-men                           15 ]
-
-  ;;; string type inputs (vector of values)
-  if (par_household-initial-age-distribution = 0 or
-    length par_household-initial-age-distribution = 1)   [ set par_household-initial-age-distribution   "0 30" ]
-  if (par_max-couple-count-distribution = 0 or
-    length par_max-couple-count-distribution = 1)        [ set par_max-couple-count-distribution        "1 6" ]
-
-  if (amenorrhea-period-in-weeks = 0)                    [ set amenorrhea-period-in-weeks                    24 ]
+  parameters-check
 
 end
 
@@ -157,56 +148,73 @@ to parameters-to-default
   set coale-demeny-region                 "west"
   set cdmlt-level                           8
 
-  set c1-fert                               0.9
+  set c1-fert                               0.5
   set mu-fert                              23
   set sigma1-fert                           5
   set sigma2-fert                          13
 
   set c1-women                              0.9
-  set mu-women                             18
-  set sigma1-women                          5
+  set mu-women                             20
+  set sigma1-women                          3
   set sigma2-women                          8
 
   set c1-men                                0.8
   set mu-men                               22
-  set sigma1-men                            5
+  set sigma1-men                            3
   set sigma2-men                           15
 
   set par_household-initial-age-distribution   "0 30"
   set par_max-couple-count-distribution        "1 6"
   set par_acceptable-kinship-degree-for-couples  8
+  set allow-external-unions? true
   set amenorrhea-period-in-weeks                    24
+  
+  set union-search-duration-in-days        182 ; approx. half year waiting = 182
 
 end
 
-to parameters-check2
+to parameters-check
 
   ;;; initial parameter check (e.g., avoiding division per zero error)
   check-par-is-positive "initial-num-households" initial-num-households
-  check-par-is-positive "acceptable-kinship-degree-for-couples" acceptable-kinship-degree-for-couples
+
+  check-par-is-positive "cdmlt-level" cdmlt-level
+  check-par-is-positive "sigma1-fert" sigma1-fert
+  check-par-is-positive "sigma1-women" sigma1-women
+  check-par-is-positive "sigma1-men" sigma1-men
+  check-par-is-positive "sigma2-fert" sigma2-fert
+  check-par-is-positive "sigma2-women" sigma2-women
+  check-par-is-positive "sigma2-men" sigma2-men
+
+  check-par-is-nonnegative
+    "acceptable-kinship-degree-for-couples"
+    acceptable-kinship-degree-for-couples
+
+  check-par-is-nonnegative
+    "amenorrhea-period-in-days"
+    amenorrhea-period-in-days
+
+  check-par-is-positive "max-iterations" max-iterations
+  check-integer-parameter "max-iterations" max-iterations
+
+  check-par-is-positive "max-population" max-population
+  check-integer-parameter "max-population" max-population
 
   ;;; check if given min values are less than max values
-  check-par-is-range "household-initial-age-distribution" household-initial-age-distribution
-  check-par-is-range "max-couple-count-distribution" max-couple-count-distribution
+  check-integer-range-parameter
+    "household-initial-age-distribution"
+    household-initial-age-distribution
+    0
 
-end
+  check-integer-range-parameter
+    "max-couple-count-distribution"
+    max-couple-count-distribution
+    1
 
-to check-par-is-positive [ parName parValue ]
-
-  if (parValue <= 0)
-  [
-    print (word "ERROR: " parName " must be greater than zero")
-    stop
-  ]
-
-end
-
-to check-par-is-range [ parName parListMinMax ]
-
-  if ( item 0 parListMinMax > item 1 parListMinMax)
-  [
-    print (word "ERROR: " parName " minimum (first item) must be less than or equal to maximum (second item)")
-    stop
+  if union-search-duration-in-days < 0
+    or union-search-duration-in-days
+      != floor union-search-duration-in-days [
+    error "union-search-duration-in-days must be a non-negative integer."
   ]
 
 end
@@ -237,12 +245,21 @@ to setup-households
 
 end
 
-
 to go
   
   if (stopCondition != 0) [ stop ]
 
+  ; --- reset tick-specific observation variables ------------
+
+  begin-growth-validation
+
   let validation-population-start totalIndividuals
+
+  let validation-women-start []
+
+  if validation-window-active? [
+    set validation-women-start validation-female-age-counts
+  ]
 
   reset-demography-stats-day
 
@@ -250,7 +267,11 @@ to go
 
   update-households
 
+  ; --- demographic validation ----------------
+
   update-demography-stats
+
+  record-fertility-exposure validation-women-start
 
   record-union-validation
     validation-population-start
@@ -258,11 +279,19 @@ to go
     (list womenInToday menInToday womenOutToday menOutToday)
     couplesAcceptedToday
 
+  record-growth-validation
+    (womenBirthsToday + menBirthsToday)
+    (womenDeathsToday + menDeathsToday)
+
   ; -- time -------------------------------------
 
   advance-time
 
   check-stop-condition ;;; triggers stop in the next step
+
+  ; --- demographic validation (cont.) ----------------
+
+  finish-growth-validation
   
   ;print "-------tick----"
   tick
@@ -290,8 +319,8 @@ end
 
 to check-stop-condition
 
-  if (totalHouseholds = 0) [ set stopCondition "totalHouseholds = 0" ]
-  if (ticks = max-iterations-in-days) [ set stopCondition "ticks = max-iterations-in-days" ]
+  if (totalIndividuals = 0) [ set stopCondition "totalIndividuals = 0" ]
   if (totalIndividuals > max-population) [ set stopCondition "totalIndividuals > max-population" ]
+  if (ticks + 1 >= max-iterations-in-days) [ set stopCondition "ticks = max-iterations-in-days" ]
 
 end

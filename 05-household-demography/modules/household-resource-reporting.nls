@@ -1,0 +1,163 @@
+; Household context.
+; Age-weighted demand per unit of potential labour contribution.
+to-report hh_demand-labour-ratio
+
+  let household-labour hh_get-total-labour
+
+  if household-labour <= 0 [ report "" ]
+
+  report hh_get-total-carrying-capacity-demand / household-labour
+
+end
+
+
+; Household context.
+; Labour required to meet this household's demand,
+; relative to its potential labour contribution.
+to-report hh_required-available-labour-ratio
+
+  let household-labour hh_get-total-labour
+
+  if household-labour <= 0 [ report "" ]
+
+  report
+    (labour-demand-per-capita *
+      hh_get-total-carrying-capacity-demand) /
+    household-labour
+
+end
+
+; Observer context.
+; One row per household:
+; [household-ID household-size number-of-couples demand labour]
+to-report household-resource-rows
+
+  report map
+    [ h ->
+      [
+        (list
+          who
+          hh_count-members
+          hh_count-couples
+          hh_get-total-carrying-capacity-demand
+          hh_get-total-labour)
+      ] of h
+    ]
+    (sort households)
+
+end
+
+to setup-household-resource-reporting
+
+  set validation-household-resource-censuses []
+  set validation-household-resource-last-step -1
+
+end
+
+; census-step identifies the time represented by the current state.
+; terminal? allows a partial-year census when the simulation stops.
+to record-household-resource-census [census-step terminal?]
+
+  if not record-household-resource-history? [ stop ]
+
+  ; Include both observation-window boundaries.
+  if census-step < validation-start-step [ stop ]
+  if census-step > validation-end-step [ stop ]
+
+  let annual-boundary?
+    ((census-step - validation-start-step) mod
+      validation-steps-per-year = 0)
+
+  if not (annual-boundary? or terminal?) [ stop ]
+
+  ; Prevent duplicate recording of the same census.
+  if census-step = validation-household-resource-last-step [ stop ]
+
+  let census-year census-step / validation-steps-per-year
+  let rows household-resource-rows
+
+  set validation-household-resource-censuses
+    lput
+      (list census-year rows)
+      validation-household-resource-censuses
+
+  set validation-household-resource-last-step census-step
+
+end
+
+to-report household-demand-labour-ratios
+
+  let ratios
+    map
+      [ h -> [hh_demand-labour-ratio] of h ]
+      (sort households)
+
+  report filter [ r -> is-number? r ] ratios
+
+end
+
+to-report median-household-demand-labour-ratio
+
+  let ratios household-demand-labour-ratios
+
+  if empty? ratios [ report "" ]
+
+  report median ratios
+
+end
+
+to-report household-demand-labour-quantile [ probability ]
+
+  if probability < 0 or probability > 1 [
+    error "Quantile probability must be between 0 and 1."
+  ]
+
+  let ratios sort household-demand-labour-ratios
+
+  if empty? ratios [ report "" ]
+
+  let position-in-list
+    probability * (length ratios - 1)
+
+  let lower-index floor position-in-list
+  let upper-index ceiling position-in-list
+
+  let fraction position-in-list - lower-index
+
+  let lower-value item lower-index ratios
+  let upper-value item upper-index ratios
+
+  report lower-value +
+    fraction * (upper-value - lower-value)
+
+end
+
+to-report households-without-labour
+
+  report count households with [
+    hh_get-total-labour <= 0
+  ]
+
+end
+
+to-report households-with-labour-deficit
+
+  report count households with [
+    hh_get-total-labour <
+      labour-demand-per-capita *
+      hh_get-total-carrying-capacity-demand
+  ]
+
+end
+
+to-report individuals-in-labour-deficit-households
+
+  let deficit-households households with [
+    hh_get-total-labour <
+      labour-demand-per-capita *
+      hh_get-total-carrying-capacity-demand
+  ]
+
+  report sum [hh_count-members] of deficit-households
+
+end

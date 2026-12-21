@@ -38,6 +38,7 @@ __includes [
   "modules/experiments_daily.nls"
   "../utils/time.nls"
   "../utils/plot-table.nls"
+  "../utils/parameter-checks.nls"
 ]
 
 ;;;;;;;;;;;;;;;;;
@@ -133,8 +134,28 @@ globals
   validation-end-step            ; step at which validation ends (integer)
   validation-observed-steps      ; number of steps for which observed data is available (integer)
   validation-person-years        ; number of person-years for which observed data is available (integer)
+  ;;; external union flows
   validation-union-flows         ; number of unions formed during the validation period (list of four integers: [womenIn menIn womenOut menOut])
   validation-internal-unions     ; number of unions formed internally during the validation period (integer)
+  ;;; ASFR (age-specific fertility rate) and TFR (total fertility rate)
+  validation-births-by-maternal-age ; number of births by maternal age during the validation period (list of integers)
+  validation-female-person-years-by-age ; number of female person-years by age during the validation period (list of integers)
+  ;;; realised death and e_0 (life expectancy at birth)
+  validation-female-mortality-trials-by-age ; number of female mortality trials by age during the validation period (list of integers)
+  validation-male-mortality-trials-by-age   ; number of male mortality trials by age during the validation period (list of integers)
+  validation-female-deaths-by-age           ; number of female deaths by age during the validation period (list of integers)
+  validation-male-deaths-by-age             ; number of male deaths by age during the validation period (list of integers)
+  ;;; NRR (net reproduction rate)
+  validation-daughters-by-maternal-age      ; number of daughters by maternal age during the validation period (list of integers)
+  ;;; mean age at first union
+  validation-first-union-ages-women
+  validation-first-union-ages-men
+  ;;; Growth and stable-age comparison
+  validation-growth-start-population        ; population at the start of the validation period 
+  validation-growth-end-population          ; population at the end of the validation period
+  validation-growth-births                  ; births during the validation period
+  validation-growth-deaths                  ; deaths during the validation period
+  validation-age-censuses                   ; age censuses during the validation period (list of three lists: [year female-age-counts male-age-counts])
 ]
 
 ;;; agents variables
@@ -149,7 +170,8 @@ households-own
   hh_membersMarriage             ; couple index of every member (list of integers; 0-Inf: couple index, -1: member is single)
   hh_membersGestation            ; whether members are female and currently in the gestation or pregnancy period
   hh_membersAmenorrhea           ; whether members are female and currently in the amenorrhea or breastfeeding period
-
+  hh_membersUnionSearchStart     ; time when a member starts searching for union partners
+  hh_membersEverInUnion          ; whether a member has ever been in a union (list of true/false)
   ;;; auxiliar
   hh_memberIndexesToDelete
 
@@ -174,65 +196,6 @@ households-own
     <monitor x="177" precision="0" y="290" height="60" fontSize="9" width="141">initial-num-households</monitor>
     <button x="163" y="243" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="152" display="parameters to default">parameters-to-default</button>
     <button x="20" y="243" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="135">export-households</button>
-    <button x="512" y="526" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="109" display="refresh tables">build-demography-tables
-update-plots</button>
-    <plot x="8" autoPlotX="false" yMax="10.0" autoPlotY="false" y="704" xMin="0.0" height="201" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="fertility (prob. of giving birth)">
-      <setup></setup>
-      <update>clear-plot
-set-plot-x-range 0 55
-set-plot-y-range -0.001 (precision (max fertilityTable + 0.001) 4)</update>
-      <pen interval="1.0" mode="0" display="default" color="-5298144" legend="true">
-        <setup></setup>
-        <update>plot-table fertilityTable</update>
-      </pen>
-    </plot>
-    <plot x="8" autoPlotX="false" yMax="10.0" autoPlotY="false" y="915" xMin="0.0" height="186" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="nuptiality (prob. marrying)">
-      <setup></setup>
-      <update>clear-plot
-set-plot-x-range 0 55
-set-plot-y-range -0.001 (precision (max (list max nuptialityTable-women max nuptialityTable-men) + 0.001) 4)</update>
-      <pen interval="1.0" mode="0" display="default" color="-5298144" legend="true">
-        <setup></setup>
-        <update>plot-table nuptialityTable-women</update>
-      </pen>
-      <pen interval="1.0" mode="0" display="pen-1" color="-14070903" legend="true">
-        <setup></setup>
-        <update>plot-table nuptialityTable-men</update>
-      </pen>
-    </plot>
-    <slider x="241" step="1" y="530" max="25" width="214" display="cdmlt-level" height="50" min="1" direction="Horizontal" default="8.0" variable="cdmlt-level" units="levels from 1 to 25"></slider>
-    <slider x="242" step="0.001" y="917" max="1" width="209" display="c1-women" height="50" min="0" direction="Horizontal" default="0.9" variable="c1-women" units="(default: 0.9)"></slider>
-    <slider x="246" step="0.001" y="745" max="40" width="208" display="mu-fert" height="50" min="0" direction="Horizontal" default="23.0" variable="mu-fert" units="(default: 23)"></slider>
-    <slider x="247" step="0.001" y="855" max="6 * 5" width="234" display="sigma2-fert" height="50" min="0" direction="Horizontal" default="13.0" variable="sigma2-fert" units="(default: 10)"></slider>
-    <slider x="246" step="0.001" y="800" max="2 * 5" width="235" display="sigma1-fert" height="50" min="0" direction="Horizontal" default="5.0" variable="sigma1-fert" units="(default: 5)"></slider>
-    <slider x="246" step="0.001" y="690" max="1" width="210" display="c1-fert" height="50" min="0" direction="Horizontal" default="0.9" variable="c1-fert" units="(default: 0.9)"></slider>
-    <chooser x="243" y="585" height="60" variable="coale-demeny-region" current="0" width="141" display="coale-demeny-region">
-      <choice type="string" value="west"></choice>
-      <choice type="string" value="east"></choice>
-      <choice type="string" value="south"></choice>
-      <choice type="string" value="north"></choice>
-    </chooser>
-    <slider x="242" step="0.001" y="969" max="40" width="209" display="mu-women" height="50" min="0" direction="Horizontal" default="18.0" variable="mu-women" units="(default: 15)"></slider>
-    <slider x="242" step="0.001" y="1021" max="2 * 5" width="209" display="sigma1-women" height="50" min="0" direction="Horizontal" default="5.0" variable="sigma1-women" units="(default: 5)"></slider>
-    <slider x="242" step="0.001" y="1072" max="2 * 5" width="209" display="sigma2-women" height="50" min="0" direction="Horizontal" default="8.0" variable="sigma2-women" units="(default: 5)"></slider>
-    <slider x="452" step="0.001" y="917" max="1" width="201" display="c1-men" height="50" min="0" direction="Horizontal" default="0.8" variable="c1-men" units="(default: 0.85)"></slider>
-    <slider x="452" step="0.001" y="969" max="2 * 20" width="201" display="mu-men" height="50" min="0" direction="Horizontal" default="22.0" variable="mu-men" units="(default: 20)"></slider>
-    <slider x="452" step="0.001" y="1021" max="2 * 5" width="201" display="sigma1-men" height="50" min="0" direction="Horizontal" default="5.0" variable="sigma1-men" units="(default: 2)"></slider>
-    <slider x="452" step="0.001" y="1072" max="2 * 5" width="201" display="sigma2-men" height="50" min="0" direction="Horizontal" default="15.0" variable="sigma2-men" units="(default: 10)"></slider>
-    <plot x="8" autoPlotX="false" yMax="10.0" autoPlotY="false" y="516" xMin="0.0" height="182" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="mortality (prob. dying)">
-      <setup></setup>
-      <update>clear-plot
-set-plot-x-range 0 100
-set-plot-y-range -0.001 (precision (max (list max mortalityTable-women max mortalityTable-men) + 0.001) 4)</update>
-      <pen interval="1.0" mode="0" display="default" color="-5298144" legend="true">
-        <setup></setup>
-        <update>plot-table mortalityTable-women</update>
-      </pen>
-      <pen interval="1.0" mode="0" display="pen-1" color="-14070903" legend="true">
-        <setup></setup>
-        <update>plot-table mortalityTable-men</update>
-      </pen>
-    </plot>
     <plot x="668" autoPlotX="true" yMax="10.0" autoPlotY="true" y="10" xMin="0.0" height="191" legend="true" xMax="10.0" yMin="0.0" width="464" display="Population">
       <setup></setup>
       <update></update>
@@ -256,7 +219,7 @@ set-plot-y-range -0.001 (precision (max (list max mortalityTable-women max morta
       <update>clear-plot</update>
       <pen interval="1.0" mode="2" display="" color="-16777216" legend="true">
         <setup></setup>
-        <update>ask households [ plotxy (length hh_membersAge) (mean hh_membersAge) ]</update>
+        <update>ask households [ plotxy (length hh_membersAge) ((mean hh_membersAge) / year-length-in-days) ]</update>
       </pen>
     </plot>
     <monitor x="1247" precision="4" y="102" height="60" fontSize="11" width="100">femaleRatio</monitor>
@@ -371,19 +334,129 @@ carefully [ set-plot-x-range -1 max (sentence womenAgeStructure menAgeStructure)
       <choice type="string" value="patrilocal-patrilineal"></choice>
       <choice type="string" value="matrilocal-matrilineal"></choice>
     </chooser>
-    <slider x="391" step="1" y="443" max="10" width="280" display="par_acceptable-kinship-degree-for-couples" height="50" min="0" direction="Horizontal" default="8.0" variable="par_acceptable-kinship-degree-for-couples"></slider>
-    <plot x="1139" autoPlotX="true" yMax="10.0" autoPlotY="true" y="422" xMin="0.0" height="175" legend="false" xMax="10.0" yMin="0.0" width="280" display="couples accepted over total trys">
+    <plot x="1139" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="accepted / attempts" y="422" xMin="0.0" height="175" legend="false" xMax="10.0" yMin="0.0" width="280" xAxis="years" display="couples accepted over total trys">
       <setup>set-plot-y-range -0.001 1.01</setup>
       <update></update>
       <pen interval="1.0" mode="0" display="default" color="-16777216" legend="true">
         <setup></setup>
-        <update>carefully [ plot (couplesAcceptedThisYear / (couplesAcceptedThisYear + couplesRejectedThisYear)) ] [ plot 0 ]</update>
+        <update><![CDATA[if (currentDayOfYear = year-length-in-days) [
+  let attempts couplesAcceptedLastYear + couplesRejectedLastYear
+
+  if (attempts > 0) [
+    plot (couplesAcceptedLastYear / attempts)
+  ]
+]]]></update>
       </pen>
     </plot>
-    <monitor x="1421" precision="17" y="230" height="60" fontSize="11" width="176">validation-window-complete?</monitor>
-    <monitor x="1261" precision="17" y="230" height="60" fontSize="11" width="158">validation-observed-years</monitor>
-    <input x="1387" multiline="false" y="167" height="60" variable="validation-duration-years" type="number" width="151">25.0</input>
-    <input x="1259" multiline="false" y="166" height="60" variable="validation-start-year" type="number" width="124">0.0</input>
+    <input x="1424" multiline="false" y="35" height="60" variable="validation-start-year" type="number" width="124">0.0</input>
+    <input x="1552" multiline="false" y="36" height="60" variable="validation-duration-years" type="number" width="151">25.0</input>
+    <monitor x="1426" precision="17" y="99" height="60" fontSize="11" width="158">validation-observed-years</monitor>
+    <monitor x="1586" precision="17" y="99" height="60" fontSize="11" width="176">validation-window-complete?</monitor>
+    <monitor x="1556" precision="4" y="289" height="60" fontSize="11" width="106" display="Men realised e_0">realised-e0 false</monitor>
+    <monitor x="1429" precision="4" y="289" height="60" fontSize="11" width="122" display="Women realised e_0">realised-e0 true</monitor>
+    <monitor x="1553" precision="4" y="226" height="60" fontSize="11" width="123" display="Realised TFR 15-49">realised-tfr-15-49</monitor>
+    <monitor x="1429" precision="4" y="225" height="60" fontSize="11" width="123" display="Realised ASFR 20-25">realised-asfr 20 25</monitor>
+    <monitor x="1566" precision="4" y="161" height="60" fontSize="11" width="146" display="External union rate (out)">external-union-out-rate</monitor>
+    <monitor x="1714" precision="4" y="163" height="60" fontSize="11" width="144" display="Share of external unions">external-union-share</monitor>
+    <monitor x="1428" precision="4" y="161" height="60" fontSize="11" width="137" display="External union rate (in)">external-union-in-rate</monitor>
+    <monitor x="1563" precision="4" y="355" height="60" fontSize="11" width="124" display="Realised NRR 15-49">realised-nrr-15-49</monitor>
+    <monitor x="1429" precision="4" y="352" height="60" fontSize="11" width="127" display="Realised GRR 15-49">realised-grr-15-49</monitor>
+    <monitor x="1431" precision="17" y="411" height="60" fontSize="11" width="221" display="First union age (women)">mean validation-first-union-ages-women</monitor>
+    <monitor x="1430" precision="17" y="473" height="60" fontSize="11" width="223" display="First union age (men)">mean validation-first-union-ages-men</monitor>
+    <monitor x="1648" precision="17" y="474" height="60" fontSize="11" width="223" display="First union age (men) - sample size">length validation-first-union-ages-men</monitor>
+    <monitor x="1649" precision="17" y="412" height="60" fontSize="11" width="221" display="First union age (women) - sample size">length validation-first-union-ages-women</monitor>
+    <slider x="392" step="1" y="430" max="10" width="280" display="par_acceptable-kinship-degree-for-couples" height="50" min="0" direction="Horizontal" default="8.0" variable="par_acceptable-kinship-degree-for-couples"></slider>
+    <slider x="406" step="1" y="479" max="365" width="250" display="union-search-duration-in-days" height="50" min="0" direction="Horizontal" default="182.0" variable="union-search-duration-in-days"></slider>
+    <note x="1435" y="535" backgroundDark="0" fontSize="12" width="435" markdown="false" height="41" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Mean age at first union among resident individuals forming a first union during the observation window.</note>
+    <monitor x="1628" precision="17" y="778" height="60" fontSize="11" width="173" display="Age structure change (male)">validation-age-structure-change false</monitor>
+    <monitor x="1437" precision="17" y="777" height="61" fontSize="11" width="180" display="Age structure change (female)">validation-age-structure-change true</monitor>
+    <monitor x="1439" precision="17" y="711" height="60" fontSize="11" width="164" display="Population balance residual">validation-population-balance-residual</monitor>
+    <monitor x="1438" precision="17" y="643" height="60" fontSize="11" width="170" display="Realised natural increase rate">realised-natural-increase-rate</monitor>
+    <monitor x="1436" precision="17" y="581" height="60" fontSize="11" width="157" display="Realised annual growth %">realised-annual-growth-percent</monitor>
+    <monitor x="1613" precision="17" y="643" height="60" fontSize="11" width="160" display="Realised net migration rate">realised-net-migration-rate</monitor>
+    <button x="516" y="574" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="109" display="refresh tables">build-demography-tables
+update-plots</button>
+    <plot x="12" autoPlotX="false" yMax="10.0" autoPlotY="false" y="543" xMin="0.0" height="182" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="mortality (prob. dying)">
+      <setup></setup>
+      <update>clear-plot
+set-plot-x-range 0 100
+set-plot-y-range -0.001 (precision (max (list max mortalityTable-women max mortalityTable-men) + 0.001) 4)</update>
+      <pen interval="1.0" mode="0" display="default" color="-5298144" legend="true">
+        <setup></setup>
+        <update>plot-table mortalityTable-women</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="pen-1" color="-14070903" legend="true">
+        <setup></setup>
+        <update>plot-table mortalityTable-men</update>
+      </pen>
+    </plot>
+    <slider x="456" step="0.001" y="1099" max="20" width="201" display="sigma2-men" height="50" min="0" direction="Horizontal" default="15.0" variable="sigma2-men" units="(default: 15)"></slider>
+    <slider x="456" step="0.001" y="1048" max="2 * 5" width="201" display="sigma1-men" height="50" min="0" direction="Horizontal" default="3.0" variable="sigma1-men" units="(default: 3)"></slider>
+    <slider x="456" step="0.001" y="996" max="2 * 20" width="201" display="mu-men" height="50" min="0" direction="Horizontal" default="22.0" variable="mu-men" units="(default: 22)"></slider>
+    <slider x="456" step="0.001" y="944" max="1" width="201" display="c1-men" height="50" min="0" direction="Horizontal" default="0.8" variable="c1-men" units="(default: 0.8)"></slider>
+    <slider x="246" step="0.001" y="1099" max="20" width="209" display="sigma2-women" height="50" min="0" direction="Horizontal" default="8.0" variable="sigma2-women" units="(default: 8)"></slider>
+    <slider x="246" step="0.001" y="1048" max="2 * 5" width="209" display="sigma1-women" height="50" min="0" direction="Horizontal" default="3.0" variable="sigma1-women" units="(default: 3)"></slider>
+    <slider x="246" step="0.001" y="996" max="40" width="209" display="mu-women" height="50" min="0" direction="Horizontal" default="20.0" variable="mu-women" units="(default: 20)"></slider>
+    <chooser x="247" y="612" height="60" variable="coale-demeny-region" current="0" width="141" display="coale-demeny-region">
+      <choice type="string" value="west"></choice>
+      <choice type="string" value="east"></choice>
+      <choice type="string" value="south"></choice>
+      <choice type="string" value="north"></choice>
+    </chooser>
+    <slider x="250" step="0.001" y="717" max="1" width="210" display="c1-fert" height="50" min="0" direction="Horizontal" default="0.5" variable="c1-fert" units="(default: 0.5)"></slider>
+    <slider x="250" step="0.001" y="827" max="2 * 5" width="235" display="sigma1-fert" height="50" min="0" direction="Horizontal" default="5.0" variable="sigma1-fert" units="(default: 5)"></slider>
+    <slider x="251" step="0.001" y="882" max="6 * 5" width="234" display="sigma2-fert" height="50" min="0" direction="Horizontal" default="13.0" variable="sigma2-fert" units="(default: 13)"></slider>
+    <slider x="250" step="0.001" y="772" max="40" width="208" display="mu-fert" height="50" min="0" direction="Horizontal" default="23.0" variable="mu-fert" units="(default: 23)"></slider>
+    <slider x="246" step="0.001" y="944" max="1" width="209" display="c1-women" height="50" min="0" direction="Horizontal" default="0.9" variable="c1-women" units="(default: 0.9)"></slider>
+    <slider x="245" step="1" y="557" max="25" width="214" display="cdmlt-level" height="50" min="1" direction="Horizontal" default="8.0" variable="cdmlt-level" units="levels from 1 to 25"></slider>
+    <plot x="12" autoPlotX="false" yMax="10.0" autoPlotY="false" y="942" xMin="0.0" height="186" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="nuptiality (prob. marrying)">
+      <setup></setup>
+      <update>clear-plot
+set-plot-x-range 0 55
+set-plot-y-range -0.001 (precision (max (list max nuptialityTable-women max nuptialityTable-men) + 0.001) 4)</update>
+      <pen interval="1.0" mode="0" display="default" color="-5298144" legend="true">
+        <setup></setup>
+        <update>plot-table nuptialityTable-women</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="pen-1" color="-14070903" legend="true">
+        <setup></setup>
+        <update>plot-table nuptialityTable-men</update>
+      </pen>
+    </plot>
+    <plot x="12" autoPlotX="false" yMax="10.0" autoPlotY="false" y="731" xMin="0.0" height="201" legend="false" xMax="10.0" yMin="0.0" width="226" xAxis="age" display="fertility (prob. of conception | union)">
+      <setup></setup>
+      <update>clear-plot
+set-plot-x-range 0 55
+set-plot-y-range -0.001 (precision (max fertilityTable + 0.001) 4)</update>
+      <pen interval="1.0" mode="0" display="default" color="-5298144" legend="true">
+        <setup></setup>
+        <update>plot-table fertilityTable</update>
+      </pen>
+    </plot>
+    <switch x="489" y="532" height="40" on="true" variable="allow-external-unions?" width="154" display="allow-external-unions?"></switch>
+    <button x="1716" y="263" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="120" display="early fertility check"><![CDATA[foreach
+  (list
+    validation-first-union-ages-women
+    validation-first-union-ages-men)
+[
+  ages ->
+  if not empty? ages [
+    show (list
+      (length ages)
+      (min ages)
+      (median ages)
+      (mean ages)
+      (max ages)
+      (length filter [ a -> a < 15 ] ages)
+      (length filter [ a -> a < 12 ] ages)
+    )
+  ]
+]
+
+show (list
+  (sum (sublist validation-births-by-maternal-age 0 15))
+  (sum validation-births-by-maternal-age)
+)]]></button>
   </widgets>
   <info>## Development notes
 
@@ -1271,23 +1344,22 @@ ISSUES:
     <experiment name="exp-endstates-patri" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
       <setup>setup</setup>
       <go>go</go>
-      <postRun>;if (totalHouseholds != 0) [ export-households ]</postRun>
       <metrics>
-        <metric>max-iterations</metric>
-        <metric>max-population</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>stopCondition</metric>
         <metric>maturity-age-in-years</metric>
         <metric>gestation-period-in-days</metric>
         <metric>year-length-in-days</metric>
         <metric>initial-num-households</metric>
         <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
         <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
         <metric>amenorrhea-period-in-days</metric>
         <metric>c1-fert</metric>
         <metric>mu-fert</metric>
         <metric>sigma1-fert</metric>
         <metric>sigma2-fert</metric>
+        <metric>max-couple-count-distribution</metric>
         <metric>acceptable-kinship-degree-for-couples</metric>
         <metric>c1-women</metric>
         <metric>c1-men</metric>
@@ -1339,29 +1411,50 @@ ISSUES:
         <metric>couplesRejectedThisYear</metric>
         <metric>couplesRejectedLastYear</metric>
         <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
         <metric>mean-household-size</metric>
+        <metric>validation-window-complete?</metric>
+        <metric>validation-steps-per-year</metric>
         <metric>validation-start-step</metric>
         <metric>validation-end-step</metric>
-        <metric>validation-steps-per-year</metric>
-        <metric>validation-observed-years</metric>
-        <metric>validation-window-complete?</metric>
+        <metric>validation-observed-steps</metric>
         <metric>validation-person-years</metric>
         <metric>validation-union-flows</metric>
         <metric>validation-internal-unions</metric>
         <metric>external-union-in-rate</metric>
         <metric>external-union-out-rate</metric>
         <metric>external-union-share</metric>
+        <metric>realised-tfr-15-49</metric>
+        <metric>realised-e0 true</metric>
+        <metric>realised-e0 false</metric>
+        <metric>realised-grr-15-49</metric>
+        <metric>realised-nrr-15-49</metric>
+        <metric>sum validation-daughters-by-maternal-age</metric>
+        <metric>mean-age-at-first-union-women</metric>
+        <metric>mean-age-at-first-union-men</metric>
+        <metric>length validation-first-union-ages-women</metric>
+        <metric>length validation-first-union-ages-men</metric>
+        <metric>validation-growth-start-population</metric>
+        <metric>validation-growth-end-population</metric>
+        <metric>validation-growth-births</metric>
+        <metric>validation-growth-deaths</metric>
+        <metric>realised-annual-growth-percent</metric>
+        <metric>realised-natural-increase-rate</metric>
+        <metric>realised-net-migration-rate</metric>
+        <metric>validation-population-balance-residual</metric>
+        <metric>validation-age-structure-change true</metric>
+        <metric>validation-age-structure-change false</metric>
       </metrics>
       <constants>
         <enumeratedValueSet variable="type-of-experiment">
           <value value="&quot;defined by exp-number&quot;"></value>
         </enumeratedValueSet>
         <steppedValueSet variable="exp-number" first="1" step="1" last="512"></steppedValueSet>
-        <enumeratedValueSet variable="SEED">
-          <value value="0"></value>
-          <value value="1"></value>
-          <value value="2"></value>
+        <steppedValueSet variable="SEED" first="0" step="1" last="4"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="500"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="coale-demeny-region">
           <value value="&quot;south&quot;"></value>
@@ -1372,34 +1465,39 @@ ISSUES:
         <enumeratedValueSet variable="residence-rule">
           <value value="&quot;patrilocal-patrilineal&quot;"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="validation-start-year">
-          <value value="0"/>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="validation-duration-years">
-          <value value="25"/>
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
         </enumeratedValueSet>
       </constants>
     </experiment>
     <experiment name="exp-endstates-matri" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
       <setup>setup</setup>
       <go>go</go>
-      <postRun>;if (totalHouseholds != 0) [ export-households ]</postRun>
       <metrics>
-        <metric>max-iterations</metric>
-        <metric>max-population</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>stopCondition</metric>
         <metric>maturity-age-in-years</metric>
         <metric>gestation-period-in-days</metric>
         <metric>year-length-in-days</metric>
         <metric>initial-num-households</metric>
         <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
         <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
         <metric>amenorrhea-period-in-days</metric>
         <metric>c1-fert</metric>
         <metric>mu-fert</metric>
         <metric>sigma1-fert</metric>
         <metric>sigma2-fert</metric>
+        <metric>max-couple-count-distribution</metric>
         <metric>acceptable-kinship-degree-for-couples</metric>
         <metric>c1-women</metric>
         <metric>c1-men</metric>
@@ -1451,29 +1549,50 @@ ISSUES:
         <metric>couplesRejectedThisYear</metric>
         <metric>couplesRejectedLastYear</metric>
         <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
         <metric>mean-household-size</metric>
+        <metric>validation-window-complete?</metric>
+        <metric>validation-steps-per-year</metric>
         <metric>validation-start-step</metric>
         <metric>validation-end-step</metric>
-        <metric>validation-steps-per-year</metric>
-        <metric>validation-observed-years</metric>
-        <metric>validation-window-complete?</metric>
+        <metric>validation-observed-steps</metric>
         <metric>validation-person-years</metric>
         <metric>validation-union-flows</metric>
         <metric>validation-internal-unions</metric>
         <metric>external-union-in-rate</metric>
         <metric>external-union-out-rate</metric>
         <metric>external-union-share</metric>
+        <metric>realised-tfr-15-49</metric>
+        <metric>realised-e0 true</metric>
+        <metric>realised-e0 false</metric>
+        <metric>realised-grr-15-49</metric>
+        <metric>realised-nrr-15-49</metric>
+        <metric>sum validation-daughters-by-maternal-age</metric>
+        <metric>mean-age-at-first-union-women</metric>
+        <metric>mean-age-at-first-union-men</metric>
+        <metric>length validation-first-union-ages-women</metric>
+        <metric>length validation-first-union-ages-men</metric>
+        <metric>validation-growth-start-population</metric>
+        <metric>validation-growth-end-population</metric>
+        <metric>validation-growth-births</metric>
+        <metric>validation-growth-deaths</metric>
+        <metric>realised-annual-growth-percent</metric>
+        <metric>realised-natural-increase-rate</metric>
+        <metric>realised-net-migration-rate</metric>
+        <metric>validation-population-balance-residual</metric>
+        <metric>validation-age-structure-change true</metric>
+        <metric>validation-age-structure-change false</metric>
       </metrics>
       <constants>
         <enumeratedValueSet variable="type-of-experiment">
           <value value="&quot;defined by exp-number&quot;"></value>
         </enumeratedValueSet>
         <steppedValueSet variable="exp-number" first="1" step="1" last="512"></steppedValueSet>
-        <enumeratedValueSet variable="SEED">
-          <value value="0"></value>
-          <value value="1"></value>
-          <value value="2"></value>
+        <steppedValueSet variable="SEED" first="0" step="1" last="4"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="500"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="coale-demeny-region">
           <value value="&quot;south&quot;"></value>
@@ -1484,40 +1603,32 @@ ISSUES:
         <enumeratedValueSet variable="residence-rule">
           <value value="&quot;matrilocal-matrilineal&quot;"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="validation-start-year">
-          <value value="0"/>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="validation-duration-years">
-          <value value="25"/>
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
         </enumeratedValueSet>
       </constants>
     </experiment>
-    <experiment name="exp-trajectories" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="true">
+    <experiment name="exp-trajectories" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
       <setup>setup</setup>
       <go>go</go>
+      <runMetricsCondition>ticks mod year-length-in-days = 0</runMetricsCondition>
       <metrics>
-        <metric>SEED</metric>
+        <metric>stopCondition</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
         <metric>maturity-age-in-years</metric>
         <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
         <metric>year-length-in-days</metric>
-        <metric>initial-num-households</metric>
-        <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
-        <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
-        <metric>c1-fert</metric>
-        <metric>mu-fert</metric>
-        <metric>sigma1-fert</metric>
-        <metric>sigma2-fert</metric>
-        <metric>acceptable-kinship-degree-for-couples</metric>
-        <metric>c1-women</metric>
-        <metric>c1-men</metric>
-        <metric>mu-women</metric>
-        <metric>mu-men</metric>
-        <metric>sigma1-women</metric>
-        <metric>sigma1-men</metric>
-        <metric>sigma2-women</metric>
-        <metric>sigma2-men</metric>
         <metric>totalHouseholds</metric>
         <metric>totalIndividuals</metric>
         <metric>totalIndividualsLastYear</metric>
@@ -1525,54 +1636,31 @@ ISSUES:
         <metric>totalWomen</metric>
         <metric>totalMen</metric>
         <metric>femaleRatio</metric>
-        <metric>womenAgeStructure</metric>
-        <metric>menAgeStructure</metric>
+        <metric>median-population-age</metric>
         <metric>womenFirstAgeGroup</metric>
         <metric>menFirstAgeGroup</metric>
-        <metric>womenBirthsToday</metric>
         <metric>womenBirthsThisYear</metric>
         <metric>womenBirthsLastYear</metric>
-        <metric>menBirthsToday</metric>
         <metric>menBirthsThisYear</metric>
         <metric>menBirthsLastYear</metric>
-        <metric>womenDeathsToday</metric>
         <metric>womenDeathsThisYear</metric>
         <metric>womenDeathsLastYear</metric>
-        <metric>menDeathsToday</metric>
         <metric>menDeathsThisYear</metric>
         <metric>menDeathsLastYear</metric>
-        <metric>womenInToday</metric>
         <metric>womenInThisYear</metric>
         <metric>womenInLastYear</metric>
-        <metric>menInToday</metric>
         <metric>menInThisYear</metric>
         <metric>menInLastYear</metric>
-        <metric>womenOutToday</metric>
         <metric>womenOutThisYear</metric>
         <metric>womenOutLastYear</metric>
-        <metric>menOutToday</metric>
         <metric>menOutThisYear</metric>
         <metric>menOutLastYear</metric>
-        <metric>couplesAcceptedToday</metric>
         <metric>couplesAcceptedThisYear</metric>
         <metric>couplesAcceptedLastYear</metric>
-        <metric>couplesRejectedToday</metric>
         <metric>couplesRejectedThisYear</metric>
         <metric>couplesRejectedLastYear</metric>
         <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
         <metric>mean-household-size</metric>
-        <metric>validation-start-step</metric>
-        <metric>validation-end-step</metric>
-        <metric>validation-steps-per-year</metric>
-        <metric>validation-observed-years</metric>
-        <metric>validation-window-complete?</metric>
-        <metric>validation-person-years</metric>
-        <metric>validation-union-flows</metric>
-        <metric>validation-internal-unions</metric>
-        <metric>external-union-in-rate</metric>
-        <metric>external-union-out-rate</metric>
-        <metric>external-union-share</metric>
       </metrics>
       <constants>
         <enumeratedValueSet variable="type-of-experiment">
@@ -1608,7 +1696,7 @@ ISSUES:
           <value value="8"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="c1-fert">
-          <value value="0.9"></value>
+          <value value="0.5"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-fert">
           <value value="23"></value>
@@ -1626,7 +1714,7 @@ ISSUES:
           <value value="22"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-men">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-men">
           <value value="15"></value>
@@ -1635,211 +1723,43 @@ ISSUES:
           <value value="0.9"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-women">
-          <value value="18"></value>
+          <value value="20"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-women">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-women">
           <value value="8"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="amenorrhea-period-in-days">
-          <value value="180"></value>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="validation-start-year">
-          <value value="0"/>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="validation-duration-years">
-          <value value="25"/>
-        </enumeratedValueSet>
-      </constants>
-    </experiment>
-    <experiment name="exp-trajectories-cdmlt-level" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="true">
-      <setup>setup</setup>
-      <go>go</go>
-      <metrics>
-        <metric>SEED</metric>
-        <metric>maturity-age-in-years</metric>
-        <metric>gestation-period-in-days</metric>
-        <metric>year-length-in-days</metric>
-        <metric>initial-num-households</metric>
-        <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
-        <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
-        <metric>c1-fert</metric>
-        <metric>mu-fert</metric>
-        <metric>sigma1-fert</metric>
-        <metric>sigma2-fert</metric>
-        <metric>acceptable-kinship-degree-for-couples</metric>
-        <metric>c1-women</metric>
-        <metric>c1-men</metric>
-        <metric>mu-women</metric>
-        <metric>mu-men</metric>
-        <metric>sigma1-women</metric>
-        <metric>sigma1-men</metric>
-        <metric>sigma2-women</metric>
-        <metric>sigma2-men</metric>
-        <metric>totalHouseholds</metric>
-        <metric>totalIndividuals</metric>
-        <metric>totalIndividualsLastYear</metric>
-        <metric>totalPopulationGrowth</metric>
-        <metric>totalWomen</metric>
-        <metric>totalMen</metric>
-        <metric>femaleRatio</metric>
-        <metric>womenAgeStructure</metric>
-        <metric>menAgeStructure</metric>
-        <metric>womenFirstAgeGroup</metric>
-        <metric>menFirstAgeGroup</metric>
-        <metric>womenBirthsToday</metric>
-        <metric>womenBirthsThisYear</metric>
-        <metric>womenBirthsLastYear</metric>
-        <metric>menBirthsToday</metric>
-        <metric>menBirthsThisYear</metric>
-        <metric>menBirthsLastYear</metric>
-        <metric>womenDeathsToday</metric>
-        <metric>womenDeathsThisYear</metric>
-        <metric>womenDeathsLastYear</metric>
-        <metric>menDeathsToday</metric>
-        <metric>menDeathsThisYear</metric>
-        <metric>menDeathsLastYear</metric>
-        <metric>womenInToday</metric>
-        <metric>womenInThisYear</metric>
-        <metric>womenInLastYear</metric>
-        <metric>menInToday</metric>
-        <metric>menInThisYear</metric>
-        <metric>menInLastYear</metric>
-        <metric>womenOutToday</metric>
-        <metric>womenOutThisYear</metric>
-        <metric>womenOutLastYear</metric>
-        <metric>menOutToday</metric>
-        <metric>menOutThisYear</metric>
-        <metric>menOutLastYear</metric>
-        <metric>couplesAcceptedToday</metric>
-        <metric>couplesAcceptedThisYear</metric>
-        <metric>couplesAcceptedLastYear</metric>
-        <metric>couplesRejectedToday</metric>
-        <metric>couplesRejectedThisYear</metric>
-        <metric>couplesRejectedLastYear</metric>
-        <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
-        <metric>mean-household-size</metric>
-        <metric>validation-start-step</metric>
-        <metric>validation-end-step</metric>
-        <metric>validation-steps-per-year</metric>
-        <metric>validation-observed-years</metric>
-        <metric>validation-window-complete?</metric>
-        <metric>validation-person-years</metric>
-        <metric>validation-union-flows</metric>
-        <metric>validation-internal-unions</metric>
-        <metric>external-union-in-rate</metric>
-        <metric>external-union-out-rate</metric>
-        <metric>external-union-share</metric>
-      </metrics>
-      <constants>
-        <enumeratedValueSet variable="type-of-experiment">
-          <value value="&quot;user-defined&quot;"></value>
-        </enumeratedValueSet>
-        <steppedValueSet variable="SEED" first="0" step="5" last="99"></steppedValueSet>
-        <enumeratedValueSet variable="max-iterations">
-          <value value="500"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="max-population">
-          <value value="5000"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="residence-rule">
-          <value value="&quot;matrilocal-matrilineal&quot;"></value>
-          <value value="&quot;patrilocal-patrilineal&quot;"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_initial-num-households">
           <value value="25"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="par_max-couple-count-distribution">
-          <value value="&quot;1 6&quot;"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
-          <value value="8"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_household-initial-age-distribution">
-          <value value="&quot;0 30&quot;"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="coale-demeny-region">
-          <value value="&quot;west&quot;"></value>
-        </enumeratedValueSet>
-        <steppedValueSet variable="cdmlt-level" first="2" step="3" last="25"></steppedValueSet>
-        <enumeratedValueSet variable="c1-fert">
-          <value value="0.9"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="mu-fert">
-          <value value="23"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma1-fert">
-          <value value="5"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma2-fert">
-          <value value="13"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="c1-men">
-          <value value="0.8"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="mu-men">
-          <value value="22"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma1-men">
-          <value value="5"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma2-men">
-          <value value="15"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="c1-women">
-          <value value="0.9"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="mu-women">
-          <value value="18"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma1-women">
-          <value value="5"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma2-women">
-          <value value="8"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="amenorrhea-period-in-days">
-          <value value="180"></value>
-        </enumeratedValueSet>
         <enumeratedValueSet variable="validation-start-year">
-          <value value="0"/>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="validation-duration-years">
-          <value value="25"/>
+          <value value="0"></value>
         </enumeratedValueSet>
       </constants>
     </experiment>
-    <experiment name="exp-trajectories-c1-fert" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="true">
+    <experiment name="exp-trajectories-symmetric" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
       <setup>setup</setup>
       <go>go</go>
+      <runMetricsCondition>ticks mod year-length-in-days = 0</runMetricsCondition>
       <metrics>
-        <metric>SEED</metric>
+        <metric>stopCondition</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
         <metric>maturity-age-in-years</metric>
         <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
         <metric>year-length-in-days</metric>
-        <metric>initial-num-households</metric>
-        <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
-        <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
-        <metric>c1-fert</metric>
-        <metric>mu-fert</metric>
-        <metric>sigma1-fert</metric>
-        <metric>sigma2-fert</metric>
-        <metric>acceptable-kinship-degree-for-couples</metric>
-        <metric>c1-women</metric>
-        <metric>c1-men</metric>
-        <metric>mu-women</metric>
-        <metric>mu-men</metric>
-        <metric>sigma1-women</metric>
-        <metric>sigma1-men</metric>
-        <metric>sigma2-women</metric>
-        <metric>sigma2-men</metric>
         <metric>totalHouseholds</metric>
         <metric>totalIndividuals</metric>
         <metric>totalIndividualsLastYear</metric>
@@ -1847,214 +1767,31 @@ ISSUES:
         <metric>totalWomen</metric>
         <metric>totalMen</metric>
         <metric>femaleRatio</metric>
-        <metric>womenAgeStructure</metric>
-        <metric>menAgeStructure</metric>
+        <metric>median-population-age</metric>
         <metric>womenFirstAgeGroup</metric>
         <metric>menFirstAgeGroup</metric>
-        <metric>womenBirthsToday</metric>
         <metric>womenBirthsThisYear</metric>
         <metric>womenBirthsLastYear</metric>
-        <metric>menBirthsToday</metric>
         <metric>menBirthsThisYear</metric>
         <metric>menBirthsLastYear</metric>
-        <metric>womenDeathsToday</metric>
         <metric>womenDeathsThisYear</metric>
         <metric>womenDeathsLastYear</metric>
-        <metric>menDeathsToday</metric>
         <metric>menDeathsThisYear</metric>
         <metric>menDeathsLastYear</metric>
-        <metric>womenInToday</metric>
         <metric>womenInThisYear</metric>
         <metric>womenInLastYear</metric>
-        <metric>menInToday</metric>
         <metric>menInThisYear</metric>
         <metric>menInLastYear</metric>
-        <metric>womenOutToday</metric>
         <metric>womenOutThisYear</metric>
         <metric>womenOutLastYear</metric>
-        <metric>menOutToday</metric>
         <metric>menOutThisYear</metric>
         <metric>menOutLastYear</metric>
-        <metric>couplesAcceptedToday</metric>
         <metric>couplesAcceptedThisYear</metric>
         <metric>couplesAcceptedLastYear</metric>
-        <metric>couplesRejectedToday</metric>
         <metric>couplesRejectedThisYear</metric>
         <metric>couplesRejectedLastYear</metric>
         <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
         <metric>mean-household-size</metric>
-        <metric>validation-start-step</metric>
-        <metric>validation-end-step</metric>
-        <metric>validation-steps-per-year</metric>
-        <metric>validation-observed-years</metric>
-        <metric>validation-window-complete?</metric>
-        <metric>validation-person-years</metric>
-        <metric>validation-union-flows</metric>
-        <metric>validation-internal-unions</metric>
-        <metric>external-union-in-rate</metric>
-        <metric>external-union-out-rate</metric>
-        <metric>external-union-share</metric>
-      </metrics>
-      <constants>
-        <enumeratedValueSet variable="type-of-experiment">
-          <value value="&quot;user-defined&quot;"></value>
-        </enumeratedValueSet>
-        <steppedValueSet variable="SEED" first="0" step="5" last="99"></steppedValueSet>
-        <enumeratedValueSet variable="max-iterations">
-          <value value="500"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="max-population">
-          <value value="5000"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="residence-rule">
-          <value value="&quot;matrilocal-matrilineal&quot;"></value>
-          <value value="&quot;patrilocal-patrilineal&quot;"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_initial-num-households">
-          <value value="25"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_max-couple-count-distribution">
-          <value value="&quot;1 6&quot;"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
-          <value value="8"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="par_household-initial-age-distribution">
-          <value value="&quot;0 30&quot;"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="coale-demeny-region">
-          <value value="&quot;west&quot;"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="cdmlt-level">
-          <value value="8"></value>
-        </enumeratedValueSet>
-        <steppedValueSet variable="c1-fert" first="0.3" step="0.1" last="0.9"></steppedValueSet>
-        <enumeratedValueSet variable="mu-fert">
-          <value value="23"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma1-fert">
-          <value value="5"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma2-fert">
-          <value value="13"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="c1-men">
-          <value value="0.8"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="mu-men">
-          <value value="22"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma1-men">
-          <value value="5"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma2-men">
-          <value value="15"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="c1-women">
-          <value value="0.9"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="mu-women">
-          <value value="18"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma1-women">
-          <value value="5"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="sigma2-women">
-          <value value="8"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="amenorrhea-period-in-days">
-          <value value="180"></value>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="validation-start-year">
-          <value value="0"/>
-        </enumeratedValueSet>
-        <enumeratedValueSet variable="validation-duration-years">
-          <value value="25"/>
-        </enumeratedValueSet>
-      </constants>
-    </experiment>
-    <experiment name="exp-trajectories-symmetric" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="true">
-      <setup>setup</setup>
-      <go>go</go>
-      <metrics>
-        <metric>SEED</metric>
-        <metric>maturity-age-in-years</metric>
-        <metric>gestation-period-in-days</metric>
-        <metric>year-length-in-days</metric>
-        <metric>initial-num-households</metric>
-        <metric>household-initial-age-distribution</metric>
-        <metric>max-couple-count-distribution</metric>
-        <metric>cdmlt-level</metric>
-        <metric>coale-demeny-region</metric>
-        <metric>c1-fert</metric>
-        <metric>mu-fert</metric>
-        <metric>sigma1-fert</metric>
-        <metric>sigma2-fert</metric>
-        <metric>acceptable-kinship-degree-for-couples</metric>
-        <metric>c1-women</metric>
-        <metric>c1-men</metric>
-        <metric>mu-women</metric>
-        <metric>mu-men</metric>
-        <metric>sigma1-women</metric>
-        <metric>sigma1-men</metric>
-        <metric>sigma2-women</metric>
-        <metric>sigma2-men</metric>
-        <metric>totalHouseholds</metric>
-        <metric>totalIndividuals</metric>
-        <metric>totalIndividualsLastYear</metric>
-        <metric>totalPopulationGrowth</metric>
-        <metric>totalWomen</metric>
-        <metric>totalMen</metric>
-        <metric>femaleRatio</metric>
-        <metric>womenAgeStructure</metric>
-        <metric>menAgeStructure</metric>
-        <metric>womenFirstAgeGroup</metric>
-        <metric>menFirstAgeGroup</metric>
-        <metric>womenBirthsToday</metric>
-        <metric>womenBirthsThisYear</metric>
-        <metric>womenBirthsLastYear</metric>
-        <metric>menBirthsToday</metric>
-        <metric>menBirthsThisYear</metric>
-        <metric>menBirthsLastYear</metric>
-        <metric>womenDeathsToday</metric>
-        <metric>womenDeathsThisYear</metric>
-        <metric>womenDeathsLastYear</metric>
-        <metric>menDeathsToday</metric>
-        <metric>menDeathsThisYear</metric>
-        <metric>menDeathsLastYear</metric>
-        <metric>womenInToday</metric>
-        <metric>womenInThisYear</metric>
-        <metric>womenInLastYear</metric>
-        <metric>menInToday</metric>
-        <metric>menInThisYear</metric>
-        <metric>menInLastYear</metric>
-        <metric>womenOutToday</metric>
-        <metric>womenOutThisYear</metric>
-        <metric>womenOutLastYear</metric>
-        <metric>menOutToday</metric>
-        <metric>menOutThisYear</metric>
-        <metric>menOutLastYear</metric>
-        <metric>couplesAcceptedToday</metric>
-        <metric>couplesAcceptedThisYear</metric>
-        <metric>couplesAcceptedLastYear</metric>
-        <metric>couplesRejectedToday</metric>
-        <metric>couplesRejectedThisYear</metric>
-        <metric>couplesRejectedLastYear</metric>
-        <metric>totalOrphans</metric>
-        <metric>stopCondition</metric>
-        <metric>mean-household-size</metric>
-        <metric>validation-start-step</metric>
-        <metric>validation-end-step</metric>
-        <metric>validation-steps-per-year</metric>
-        <metric>validation-observed-years</metric>
-        <metric>validation-window-complete?</metric>
-        <metric>validation-person-years</metric>
-        <metric>validation-union-flows</metric>
-        <metric>validation-internal-unions</metric>
-        <metric>external-union-in-rate</metric>
-        <metric>external-union-out-rate</metric>
-        <metric>external-union-share</metric>
       </metrics>
       <constants>
         <enumeratedValueSet variable="type-of-experiment">
@@ -2090,7 +1827,7 @@ ISSUES:
           <value value="8"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="c1-fert">
-          <value value="0.9"></value>
+          <value value="0.5"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-fert">
           <value value="23"></value>
@@ -2105,34 +1842,1237 @@ ISSUES:
           <value value="0.85"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-men">
-          <value value="20"></value>
+          <value value="21"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-men">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-men">
-          <value value="10"></value>
+          <value value="11.5"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="c1-women">
           <value value="0.85"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="mu-women">
+          <value value="21"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-women">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-women">
+          <value value="11.5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+          <value value="false"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="exp-trajectories-closed" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
+      <setup>setup</setup>
+      <go>go</go>
+      <runMetricsCondition>ticks mod year-length-in-days = 0</runMetricsCondition>
+      <metrics>
+        <metric>stopCondition</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>maturity-age-in-years</metric>
+        <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
+        <metric>year-length-in-days</metric>
+        <metric>totalHouseholds</metric>
+        <metric>totalIndividuals</metric>
+        <metric>totalIndividualsLastYear</metric>
+        <metric>totalPopulationGrowth</metric>
+        <metric>totalWomen</metric>
+        <metric>totalMen</metric>
+        <metric>femaleRatio</metric>
+        <metric>median-population-age</metric>
+        <metric>womenFirstAgeGroup</metric>
+        <metric>menFirstAgeGroup</metric>
+        <metric>womenBirthsThisYear</metric>
+        <metric>womenBirthsLastYear</metric>
+        <metric>menBirthsThisYear</metric>
+        <metric>menBirthsLastYear</metric>
+        <metric>womenDeathsThisYear</metric>
+        <metric>womenDeathsLastYear</metric>
+        <metric>menDeathsThisYear</metric>
+        <metric>menDeathsLastYear</metric>
+        <metric>womenInThisYear</metric>
+        <metric>womenInLastYear</metric>
+        <metric>menInThisYear</metric>
+        <metric>menInLastYear</metric>
+        <metric>womenOutThisYear</metric>
+        <metric>womenOutLastYear</metric>
+        <metric>menOutThisYear</metric>
+        <metric>menOutLastYear</metric>
+        <metric>couplesAcceptedThisYear</metric>
+        <metric>couplesAcceptedLastYear</metric>
+        <metric>couplesRejectedThisYear</metric>
+        <metric>couplesRejectedLastYear</metric>
+        <metric>totalOrphans</metric>
+        <metric>mean-household-size</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="type-of-experiment">
+          <value value="&quot;user-defined&quot;"></value>
+        </enumeratedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="99"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="500"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="residence-rule">
+          <value value="&quot;matrilocal-matrilineal&quot;"></value>
+          <value value="&quot;patrilocal-patrilineal&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_initial-num-households">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_max-couple-count-distribution">
+          <value value="&quot;1 6&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_household-initial-age-distribution">
+          <value value="&quot;0 30&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="coale-demeny-region">
+          <value value="&quot;west&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="cdmlt-level">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-fert">
+          <value value="0.5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-fert">
+          <value value="23"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-fert">
+          <value value="5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-fert">
+          <value value="13"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-men">
+          <value value="0.8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-men">
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-men">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-men">
+          <value value="15"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-women">
+          <value value="0.9"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-women">
           <value value="20"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma1-women">
-          <value value="5"></value>
+          <value value="3"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="sigma2-women">
-          <value value="10"></value>
+          <value value="8"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="amenorrhea-period-in-days">
-          <value value="180"></value>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="false"></value>
         </enumeratedValueSet>
-        <enumeratedValueSet variable="validation-start-year">
-          <value value="0"/>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="validation-duration-years">
-          <value value="25"/>
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="exp-trajectories-cdmlt-level" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
+      <setup>setup</setup>
+      <go>go</go>
+      <runMetricsCondition>ticks mod year-length-in-days = 0</runMetricsCondition>
+      <metrics>
+        <metric>stopCondition</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>maturity-age-in-years</metric>
+        <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
+        <metric>year-length-in-days</metric>
+        <metric>totalHouseholds</metric>
+        <metric>totalIndividuals</metric>
+        <metric>totalIndividualsLastYear</metric>
+        <metric>totalPopulationGrowth</metric>
+        <metric>totalWomen</metric>
+        <metric>totalMen</metric>
+        <metric>femaleRatio</metric>
+        <metric>median-population-age</metric>
+        <metric>womenFirstAgeGroup</metric>
+        <metric>menFirstAgeGroup</metric>
+        <metric>womenBirthsLastYear</metric>
+        <metric>menBirthsLastYear</metric>
+        <metric>womenDeathsLastYear</metric>
+        <metric>menDeathsLastYear</metric>
+        <metric>womenInLastYear</metric>
+        <metric>menInLastYear</metric>
+        <metric>womenOutLastYear</metric>
+        <metric>menOutLastYear</metric>
+        <metric>couplesAcceptedLastYear</metric>
+        <metric>couplesRejectedLastYear</metric>
+        <metric>totalOrphans</metric>
+        <metric>mean-household-size</metric>
+        <metric>validation-summary-due?</metric>
+        <metric>ifelse-value validation-summary-due? [validation-window-complete?] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [validation-observed-steps] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [validation-person-years] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-tfr-15-49] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-e0 true] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-e0 false] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-grr-15-49] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-nrr-15-49] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-annual-growth-percent] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-natural-increase-rate] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-net-migration-rate] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [validation-population-balance-residual] [""]</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="type-of-experiment">
+          <value value="&quot;user-defined&quot;"></value>
+        </enumeratedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="49"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="500"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="residence-rule">
+          <value value="&quot;matrilocal-matrilineal&quot;"></value>
+          <value value="&quot;patrilocal-patrilineal&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_initial-num-households">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_max-couple-count-distribution">
+          <value value="&quot;1 6&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_household-initial-age-distribution">
+          <value value="&quot;0 30&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="coale-demeny-region">
+          <value value="&quot;west&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="cdmlt-level">
+          <value value="1"></value>
+          <value value="2"></value>
+          <value value="3"></value>
+          <value value="4"></value>
+          <value value="5"></value>
+          <value value="6"></value>
+          <value value="7"></value>
+          <value value="8"></value>
+          <value value="11"></value>
+          <value value="14"></value>
+          <value value="17"></value>
+          <value value="20"></value>
+          <value value="23"></value>
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-fert">
+          <value value="0.5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-fert">
+          <value value="23"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-fert">
+          <value value="5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-fert">
+          <value value="13"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-men">
+          <value value="0.8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-men">
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-men">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-men">
+          <value value="15"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-women">
+          <value value="0.9"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-women">
+          <value value="20"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-women">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-women">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="exp-trajectories-c1-fert" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
+      <setup>setup</setup>
+      <go>go</go>
+      <runMetricsCondition>ticks mod year-length-in-days = 0</runMetricsCondition>
+      <metrics>
+        <metric>stopCondition</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>maturity-age-in-years</metric>
+        <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
+        <metric>year-length-in-days</metric>
+        <metric>totalHouseholds</metric>
+        <metric>totalIndividuals</metric>
+        <metric>totalIndividualsLastYear</metric>
+        <metric>totalPopulationGrowth</metric>
+        <metric>totalWomen</metric>
+        <metric>totalMen</metric>
+        <metric>femaleRatio</metric>
+        <metric>median-population-age</metric>
+        <metric>womenFirstAgeGroup</metric>
+        <metric>menFirstAgeGroup</metric>
+        <metric>womenBirthsLastYear</metric>
+        <metric>menBirthsLastYear</metric>
+        <metric>womenDeathsLastYear</metric>
+        <metric>menDeathsLastYear</metric>
+        <metric>womenInLastYear</metric>
+        <metric>menInLastYear</metric>
+        <metric>womenOutLastYear</metric>
+        <metric>menOutLastYear</metric>
+        <metric>couplesAcceptedLastYear</metric>
+        <metric>couplesRejectedLastYear</metric>
+        <metric>totalOrphans</metric>
+        <metric>mean-household-size</metric>
+        <metric>validation-summary-due?</metric>
+        <metric>ifelse-value validation-summary-due? [validation-window-complete?] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [validation-observed-steps] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [validation-person-years] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-tfr-15-49] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-e0 true] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-e0 false] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-grr-15-49] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-nrr-15-49] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-annual-growth-percent] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-natural-increase-rate] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [realised-net-migration-rate] [""]</metric>
+        <metric>ifelse-value validation-summary-due? [validation-population-balance-residual] [""]</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="type-of-experiment">
+          <value value="&quot;user-defined&quot;"></value>
+        </enumeratedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="49"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="500"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="residence-rule">
+          <value value="&quot;matrilocal-matrilineal&quot;"></value>
+          <value value="&quot;patrilocal-patrilineal&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_initial-num-households">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_max-couple-count-distribution">
+          <value value="&quot;1 6&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_household-initial-age-distribution">
+          <value value="&quot;0 30&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="coale-demeny-region">
+          <value value="&quot;west&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="cdmlt-level">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-fert">
+          <value value="0.1"></value>
+          <value value="0.15"></value>
+          <value value="0.2"></value>
+          <value value="0.25"></value>
+          <value value="0.3"></value>
+          <value value="0.35"></value>
+          <value value="0.4"></value>
+          <value value="0.45"></value>
+          <value value="0.5"></value>
+          <value value="0.6"></value>
+          <value value="0.7"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-fert">
+          <value value="23"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-fert">
+          <value value="5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-fert">
+          <value value="13"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-men">
+          <value value="0.8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-men">
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-men">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-men">
+          <value value="15"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-women">
+          <value value="0.9"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-women">
+          <value value="20"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-women">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-women">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="exp-demo-validation" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
+      <setup>setup</setup>
+      <go>go</go>
+      <metrics>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>maturity-age-in-years</metric>
+        <metric>year-length-in-days</metric>
+        <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
+        <metric>stopCondition</metric>
+        <metric>totalHouseholds</metric>
+        <metric>totalIndividuals</metric>
+        <metric>totalWomen</metric>
+        <metric>totalMen</metric>
+        <metric>femaleRatio</metric>
+        <metric>median-population-age</metric>
+        <metric>mean-household-size</metric>
+        <metric>womenFirstAgeGroup</metric>
+        <metric>menFirstAgeGroup</metric>
+        <metric>totalOrphans</metric>
+        <metric>validation-window-complete?</metric>
+        <metric>validation-steps-per-year</metric>
+        <metric>validation-start-step</metric>
+        <metric>validation-end-step</metric>
+        <metric>validation-observed-steps</metric>
+        <metric>validation-observed-years</metric>
+        <metric>validation-person-years</metric>
+        <metric>validation-union-flows</metric>
+        <metric>validation-internal-unions</metric>
+        <metric>external-union-in-rate</metric>
+        <metric>external-union-out-rate</metric>
+        <metric>external-union-share</metric>
+        <metric>validation-births-by-maternal-age</metric>
+        <metric>validation-daughters-by-maternal-age</metric>
+        <metric>validation-female-person-years-by-age</metric>
+        <metric>realised-tfr-15-49</metric>
+        <metric>realised-grr-15-49</metric>
+        <metric>realised-nrr-15-49</metric>
+        <metric>validation-female-mortality-trials-by-age</metric>
+        <metric>validation-male-mortality-trials-by-age</metric>
+        <metric>validation-female-deaths-by-age</metric>
+        <metric>validation-male-deaths-by-age</metric>
+        <metric>realised-e0 true</metric>
+        <metric>realised-e0 false</metric>
+        <metric>validation-first-union-ages-women</metric>
+        <metric>validation-first-union-ages-men</metric>
+        <metric>mean-age-at-first-union-women</metric>
+        <metric>mean-age-at-first-union-men</metric>
+        <metric>validation-growth-start-population</metric>
+        <metric>validation-growth-end-population</metric>
+        <metric>validation-growth-births</metric>
+        <metric>validation-growth-deaths</metric>
+        <metric>realised-log-growth-rate</metric>
+        <metric>realised-annual-growth-percent</metric>
+        <metric>realised-natural-increase-rate</metric>
+        <metric>realised-net-migration-rate</metric>
+        <metric>validation-population-balance-residual</metric>
+        <metric>validation-age-censuses</metric>
+        <metric>validation-age-structure-change true</metric>
+        <metric>validation-age-structure-change false</metric>
+        <metric>mortalityTable-women</metric>
+        <metric>mortalityTable-men</metric>
+        <metric>fertilityTable</metric>
+        <metric>nuptialityTable-women</metric>
+        <metric>nuptialityTable-men</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="type-of-experiment">
+          <value value="&quot;user-defined&quot;"></value>
+        </enumeratedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="99"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="residence-rule">
+          <value value="&quot;matrilocal-matrilineal&quot;"></value>
+          <value value="&quot;patrilocal-patrilineal&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_initial-num-households">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_max-couple-count-distribution">
+          <value value="&quot;1 6&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_household-initial-age-distribution">
+          <value value="&quot;0 30&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="coale-demeny-region">
+          <value value="&quot;west&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="cdmlt-level">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-fert">
+          <value value="0.5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-fert">
+          <value value="23"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-fert">
+          <value value="5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-fert">
+          <value value="13"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-men">
+          <value value="0.8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-men">
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-men">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-men">
+          <value value="15"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-women">
+          <value value="0.9"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-women">
+          <value value="20"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-women">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-women">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="exp-demo-validation-closed" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
+      <setup>setup</setup>
+      <go>go</go>
+      <metrics>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>maturity-age-in-years</metric>
+        <metric>year-length-in-days</metric>
+        <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
+        <metric>stopCondition</metric>
+        <metric>totalHouseholds</metric>
+        <metric>totalIndividuals</metric>
+        <metric>totalWomen</metric>
+        <metric>totalMen</metric>
+        <metric>femaleRatio</metric>
+        <metric>median-population-age</metric>
+        <metric>mean-household-size</metric>
+        <metric>womenFirstAgeGroup</metric>
+        <metric>menFirstAgeGroup</metric>
+        <metric>totalOrphans</metric>
+        <metric>validation-window-complete?</metric>
+        <metric>validation-steps-per-year</metric>
+        <metric>validation-start-step</metric>
+        <metric>validation-end-step</metric>
+        <metric>validation-observed-steps</metric>
+        <metric>validation-observed-years</metric>
+        <metric>validation-person-years</metric>
+        <metric>validation-union-flows</metric>
+        <metric>validation-internal-unions</metric>
+        <metric>external-union-in-rate</metric>
+        <metric>external-union-out-rate</metric>
+        <metric>external-union-share</metric>
+        <metric>validation-births-by-maternal-age</metric>
+        <metric>validation-daughters-by-maternal-age</metric>
+        <metric>validation-female-person-years-by-age</metric>
+        <metric>realised-tfr-15-49</metric>
+        <metric>realised-grr-15-49</metric>
+        <metric>realised-nrr-15-49</metric>
+        <metric>validation-female-mortality-trials-by-age</metric>
+        <metric>validation-male-mortality-trials-by-age</metric>
+        <metric>validation-female-deaths-by-age</metric>
+        <metric>validation-male-deaths-by-age</metric>
+        <metric>realised-e0 true</metric>
+        <metric>realised-e0 false</metric>
+        <metric>validation-first-union-ages-women</metric>
+        <metric>validation-first-union-ages-men</metric>
+        <metric>mean-age-at-first-union-women</metric>
+        <metric>mean-age-at-first-union-men</metric>
+        <metric>validation-growth-start-population</metric>
+        <metric>validation-growth-end-population</metric>
+        <metric>validation-growth-births</metric>
+        <metric>validation-growth-deaths</metric>
+        <metric>realised-log-growth-rate</metric>
+        <metric>realised-annual-growth-percent</metric>
+        <metric>realised-natural-increase-rate</metric>
+        <metric>realised-net-migration-rate</metric>
+        <metric>validation-population-balance-residual</metric>
+        <metric>validation-age-censuses</metric>
+        <metric>validation-age-structure-change true</metric>
+        <metric>validation-age-structure-change false</metric>
+        <metric>mortalityTable-women</metric>
+        <metric>mortalityTable-men</metric>
+        <metric>fertilityTable</metric>
+        <metric>nuptialityTable-women</metric>
+        <metric>nuptialityTable-men</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="type-of-experiment">
+          <value value="&quot;user-defined&quot;"></value>
+        </enumeratedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="99"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="100"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="residence-rule">
+          <value value="&quot;matrilocal-matrilineal&quot;"></value>
+          <value value="&quot;patrilocal-patrilineal&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_initial-num-households">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_max-couple-count-distribution">
+          <value value="&quot;1 6&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_household-initial-age-distribution">
+          <value value="&quot;0 30&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="coale-demeny-region">
+          <value value="&quot;west&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="cdmlt-level">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-fert">
+          <value value="0.5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-fert">
+          <value value="23"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-fert">
+          <value value="5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-fert">
+          <value value="13"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-men">
+          <value value="0.8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-men">
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-men">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-men">
+          <value value="15"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-women">
+          <value value="0.9"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-women">
+          <value value="20"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-women">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-women">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="false"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
+        </enumeratedValueSet>
+      </constants>
+      <subExperiments>
+        <subExperiment>
+          <enumeratedValueSet variable="validation-start-year">
+            <value value="0"></value>
+          </enumeratedValueSet>
+          <enumeratedValueSet variable="validation-duration-years">
+            <value value="100"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+        <subExperiment>
+          <enumeratedValueSet variable="validation-start-year">
+            <value value="50"></value>
+          </enumeratedValueSet>
+          <enumeratedValueSet variable="validation-duration-years">
+            <value value="50"></value>
+          </enumeratedValueSet>
+        </subExperiment>
+      </subExperiments>
+    </experiment>
+    <experiment name="exp-demo-validation-c1-fert-tfr-matching" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
+      <setup>setup</setup>
+      <go>go</go>
+      <metrics>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>maturity-age-in-years</metric>
+        <metric>year-length-in-days</metric>
+        <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
+        <metric>stopCondition</metric>
+        <metric>totalHouseholds</metric>
+        <metric>totalIndividuals</metric>
+        <metric>totalWomen</metric>
+        <metric>totalMen</metric>
+        <metric>femaleRatio</metric>
+        <metric>median-population-age</metric>
+        <metric>mean-household-size</metric>
+        <metric>womenFirstAgeGroup</metric>
+        <metric>menFirstAgeGroup</metric>
+        <metric>totalOrphans</metric>
+        <metric>validation-window-complete?</metric>
+        <metric>validation-steps-per-year</metric>
+        <metric>validation-start-step</metric>
+        <metric>validation-end-step</metric>
+        <metric>validation-observed-steps</metric>
+        <metric>validation-observed-years</metric>
+        <metric>validation-person-years</metric>
+        <metric>validation-union-flows</metric>
+        <metric>validation-internal-unions</metric>
+        <metric>external-union-in-rate</metric>
+        <metric>external-union-out-rate</metric>
+        <metric>external-union-share</metric>
+        <metric>validation-births-by-maternal-age</metric>
+        <metric>validation-daughters-by-maternal-age</metric>
+        <metric>validation-female-person-years-by-age</metric>
+        <metric>realised-tfr-15-49</metric>
+        <metric>realised-grr-15-49</metric>
+        <metric>realised-nrr-15-49</metric>
+        <metric>validation-female-mortality-trials-by-age</metric>
+        <metric>validation-male-mortality-trials-by-age</metric>
+        <metric>validation-female-deaths-by-age</metric>
+        <metric>validation-male-deaths-by-age</metric>
+        <metric>realised-e0 true</metric>
+        <metric>realised-e0 false</metric>
+        <metric>validation-first-union-ages-women</metric>
+        <metric>validation-first-union-ages-men</metric>
+        <metric>mean-age-at-first-union-women</metric>
+        <metric>mean-age-at-first-union-men</metric>
+        <metric>validation-growth-start-population</metric>
+        <metric>validation-growth-end-population</metric>
+        <metric>validation-growth-births</metric>
+        <metric>validation-growth-deaths</metric>
+        <metric>realised-log-growth-rate</metric>
+        <metric>realised-annual-growth-percent</metric>
+        <metric>realised-natural-increase-rate</metric>
+        <metric>realised-net-migration-rate</metric>
+        <metric>validation-population-balance-residual</metric>
+        <metric>validation-age-censuses</metric>
+        <metric>validation-age-structure-change true</metric>
+        <metric>validation-age-structure-change false</metric>
+        <metric>mortalityTable-women</metric>
+        <metric>mortalityTable-men</metric>
+        <metric>fertilityTable</metric>
+        <metric>nuptialityTable-women</metric>
+        <metric>nuptialityTable-men</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="type-of-experiment">
+          <value value="&quot;user-defined&quot;"></value>
+        </enumeratedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="99"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="residence-rule">
+          <value value="&quot;matrilocal-matrilineal&quot;"></value>
+          <value value="&quot;patrilocal-patrilineal&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_initial-num-households">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_max-couple-count-distribution">
+          <value value="&quot;1 6&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_household-initial-age-distribution">
+          <value value="&quot;0 30&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="coale-demeny-region">
+          <value value="&quot;west&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="cdmlt-level">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-fert">
+          <value value="0.6"></value>
+          <value value="0.65"></value>
+          <value value="0.675"></value>
+          <value value="0.7"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-fert">
+          <value value="23"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-fert">
+          <value value="5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-fert">
+          <value value="13"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-men">
+          <value value="0.8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-men">
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-men">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-men">
+          <value value="15"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-women">
+          <value value="0.9"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-women">
+          <value value="20"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-women">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-women">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="exp-trajectories-fertility-matched" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
+      <setup>setup</setup>
+      <go>go</go>
+      <runMetricsCondition>ticks mod year-length-in-days = 0</runMetricsCondition>
+      <metrics>
+        <metric>stopCondition</metric>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>maturity-age-in-years</metric>
+        <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
+        <metric>year-length-in-days</metric>
+        <metric>totalHouseholds</metric>
+        <metric>totalIndividuals</metric>
+        <metric>totalIndividualsLastYear</metric>
+        <metric>totalPopulationGrowth</metric>
+        <metric>totalWomen</metric>
+        <metric>totalMen</metric>
+        <metric>femaleRatio</metric>
+        <metric>median-population-age</metric>
+        <metric>womenFirstAgeGroup</metric>
+        <metric>menFirstAgeGroup</metric>
+        <metric>womenBirthsThisYear</metric>
+        <metric>womenBirthsLastYear</metric>
+        <metric>menBirthsThisYear</metric>
+        <metric>menBirthsLastYear</metric>
+        <metric>womenDeathsThisYear</metric>
+        <metric>womenDeathsLastYear</metric>
+        <metric>menDeathsThisYear</metric>
+        <metric>menDeathsLastYear</metric>
+        <metric>womenInThisYear</metric>
+        <metric>womenInLastYear</metric>
+        <metric>menInThisYear</metric>
+        <metric>menInLastYear</metric>
+        <metric>womenOutThisYear</metric>
+        <metric>womenOutLastYear</metric>
+        <metric>menOutThisYear</metric>
+        <metric>menOutLastYear</metric>
+        <metric>couplesAcceptedThisYear</metric>
+        <metric>couplesAcceptedLastYear</metric>
+        <metric>couplesRejectedThisYear</metric>
+        <metric>couplesRejectedLastYear</metric>
+        <metric>totalOrphans</metric>
+        <metric>mean-household-size</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [validation-window-complete?] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [validation-person-years] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [validation-births-by-maternal-age] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [validation-female-person-years-by-age] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [realised-tfr-15-49] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [realised-grr-15-49] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [realised-nrr-15-49] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [realised-annual-growth-percent] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [realised-natural-increase-rate] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [realised-net-migration-rate] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [external-union-share] [""]</metric>
+        <metric>ifelse-value (ticks = validation-end-step) [validation-population-balance-residual] [""]</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="type-of-experiment">
+          <value value="&quot;user-defined&quot;"></value>
+        </enumeratedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="99"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="500"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="residence-rule">
+          <value value="&quot;matrilocal-matrilineal&quot;"></value>
+          <value value="&quot;patrilocal-patrilineal&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_initial-num-households">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_max-couple-count-distribution">
+          <value value="&quot;1 6&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_household-initial-age-distribution">
+          <value value="&quot;0 30&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="coale-demeny-region">
+          <value value="&quot;west&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="cdmlt-level">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-fert">
+          <value value="0.7"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-fert">
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-fert">
+          <value value="5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-fert">
+          <value value="13"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-men">
+          <value value="0.8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-men">
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-men">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-men">
+          <value value="15"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-women">
+          <value value="0.9"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-women">
+          <value value="20"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-women">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-women">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="exp-demo-validation-c1-fert-tfr-matching-schedule" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
+      <setup>setup</setup>
+      <go>go</go>
+      <metrics>
+        <metric>currentYear</metric>
+        <metric>currentDayOfYear</metric>
+        <metric>maturity-age-in-years</metric>
+        <metric>year-length-in-days</metric>
+        <metric>gestation-period-in-days</metric>
+        <metric>amenorrhea-period-in-days</metric>
+        <metric>stopCondition</metric>
+        <metric>totalHouseholds</metric>
+        <metric>totalIndividuals</metric>
+        <metric>totalWomen</metric>
+        <metric>totalMen</metric>
+        <metric>femaleRatio</metric>
+        <metric>median-population-age</metric>
+        <metric>mean-household-size</metric>
+        <metric>womenFirstAgeGroup</metric>
+        <metric>menFirstAgeGroup</metric>
+        <metric>totalOrphans</metric>
+        <metric>validation-window-complete?</metric>
+        <metric>validation-steps-per-year</metric>
+        <metric>validation-start-step</metric>
+        <metric>validation-end-step</metric>
+        <metric>validation-observed-steps</metric>
+        <metric>validation-observed-years</metric>
+        <metric>validation-person-years</metric>
+        <metric>validation-union-flows</metric>
+        <metric>validation-internal-unions</metric>
+        <metric>external-union-in-rate</metric>
+        <metric>external-union-out-rate</metric>
+        <metric>external-union-share</metric>
+        <metric>validation-births-by-maternal-age</metric>
+        <metric>validation-daughters-by-maternal-age</metric>
+        <metric>validation-female-person-years-by-age</metric>
+        <metric>realised-tfr-15-49</metric>
+        <metric>realised-grr-15-49</metric>
+        <metric>realised-nrr-15-49</metric>
+        <metric>validation-female-mortality-trials-by-age</metric>
+        <metric>validation-male-mortality-trials-by-age</metric>
+        <metric>validation-female-deaths-by-age</metric>
+        <metric>validation-male-deaths-by-age</metric>
+        <metric>realised-e0 true</metric>
+        <metric>realised-e0 false</metric>
+        <metric>validation-first-union-ages-women</metric>
+        <metric>validation-first-union-ages-men</metric>
+        <metric>mean-age-at-first-union-women</metric>
+        <metric>mean-age-at-first-union-men</metric>
+        <metric>validation-growth-start-population</metric>
+        <metric>validation-growth-end-population</metric>
+        <metric>validation-growth-births</metric>
+        <metric>validation-growth-deaths</metric>
+        <metric>realised-log-growth-rate</metric>
+        <metric>realised-annual-growth-percent</metric>
+        <metric>realised-natural-increase-rate</metric>
+        <metric>realised-net-migration-rate</metric>
+        <metric>validation-population-balance-residual</metric>
+        <metric>validation-age-censuses</metric>
+        <metric>validation-age-structure-change true</metric>
+        <metric>validation-age-structure-change false</metric>
+        <metric>mortalityTable-women</metric>
+        <metric>mortalityTable-men</metric>
+        <metric>fertilityTable</metric>
+        <metric>nuptialityTable-women</metric>
+        <metric>nuptialityTable-men</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="type-of-experiment">
+          <value value="&quot;user-defined&quot;"></value>
+        </enumeratedValueSet>
+        <steppedValueSet variable="SEED" first="0" step="1" last="19"></steppedValueSet>
+        <enumeratedValueSet variable="max-iterations">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="max-population">
+          <value value="5000"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="residence-rule">
+          <value value="&quot;matrilocal-matrilineal&quot;"></value>
+          <value value="&quot;patrilocal-patrilineal&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_initial-num-households">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_max-couple-count-distribution">
+          <value value="&quot;1 6&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_acceptable-kinship-degree-for-couples">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="par_household-initial-age-distribution">
+          <value value="&quot;0 30&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="coale-demeny-region">
+          <value value="&quot;west&quot;"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="cdmlt-level">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-fert">
+          <value value="0.65"></value>
+          <value value="0.675"></value>
+          <value value="0.7"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-fert">
+          <value value="21"></value>
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-fert">
+          <value value="5"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-fert">
+          <value value="11"></value>
+          <value value="13"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-men">
+          <value value="0.8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-men">
+          <value value="22"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-men">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-men">
+          <value value="15"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="c1-women">
+          <value value="0.9"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="mu-women">
+          <value value="20"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma1-women">
+          <value value="3"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="sigma2-women">
+          <value value="8"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="allow-external-unions?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-duration-years">
+          <value value="25"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="validation-start-year">
+          <value value="0"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="union-search-duration-in-days">
+          <value value="182"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="amenorrhea-period-in-weeks">
+          <value value="24"></value>
         </enumeratedValueSet>
       </constants>
     </experiment>

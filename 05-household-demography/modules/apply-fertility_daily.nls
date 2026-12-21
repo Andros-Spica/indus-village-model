@@ -36,13 +36,23 @@ to hh_reproduce
     if (item memberIndex hh_membersGestation > 0)
     [
       set hh_membersGestation replace-item memberIndex hh_membersGestation (max (list 0 (item memberIndex hh_membersGestation - 1)))
+      
       if (item memberIndex hh_membersGestation = 0)
       [
-        hh_add-offspring 0 ; add a newborn
+        hh_add-offspring 0
 
-        set hh_membersAmenorrhea replace-item memberIndex hh_membersAmenorrhea amenorrhea-period-in-days
+        record-validation-birth
+          (item memberIndex hh_membersAge)
+          (last hh_membersSex)
 
-        if (hh_tellYourStory) [ print (word "Member " memberIndex " of household " self " give birth to a new child.") ]
+        set hh_membersAmenorrhea
+          replace-item memberIndex hh_membersAmenorrhea
+            amenorrhea-period-in-days
+
+        if (hh_tellYourStory) [
+          print (word "Member " memberIndex " of household "
+            self " give birth to a new child.")
+        ]
       ]
     ]
 
@@ -76,6 +86,12 @@ to hh_add-offspring [ initialAge ]
   set hh_membersGestation lput 0 hh_membersGestation
   set hh_membersAmenorrhea lput 0 hh_membersAmenorrhea
 
+  set hh_membersUnionSearchStart
+    lput -1 hh_membersUnionSearchStart
+
+  set hh_membersEverInUnion
+    lput false hh_membersEverInUnion
+    
   ifelse (last hh_membersSex)
   [ set womenBirthsToday womenBirthsToday + 1 ]
   [ set menBirthsToday menBirthsToday + 1 ]
