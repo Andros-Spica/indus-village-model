@@ -25,8 +25,11 @@ compute_density_metrics <- function(
       equilibrium_population_variance =
         var(totalIndividuals[step >= quantile(step, burn_in_fraction)], na.rm = TRUE),
       # coefficient of variation of population size during the equilibrium phase (relative to mean)
-      equilibrium_population_cv =
-        equilibrium_population_variance / equilibrium_population_mean,
+      equilibrium_population_cv = if_else(
+          equilibrium_population_mean > 0,
+          sqrt(equilibrium_population_variance) / equilibrium_population_mean,
+          NA_real_
+        ),
       # mean pressure during the equilibrium phase
       equilibrium_pressure_mean =
         mean(pressure[step >= quantile(step, burn_in_fraction)], na.rm = TRUE),
@@ -38,7 +41,11 @@ compute_density_metrics <- function(
         ),
       # coefficient of variation of pressure during the equilibrium phase (relative to mean)
       equilibrium_pressure_cv =
-        equilibrium_pressure_variance / equilibrium_pressure_mean,
+        if_else(
+          equilibrium_pressure_mean > 0,
+          sqrt(equilibrium_pressure_variance) / equilibrium_pressure_mean,
+          NA_real_
+        ),
       # ratio of mean pressure to mean population size during the equilibrium phase.
       # This can be interpreted as a measure of the "pressure per individual" during the equilibrium phase.
       equilibrium_pressure_to_population_ratio =

@@ -9,3 +9,4 @@ for (f in csv_files) {
   message("Compressing: ", f)
   R.utils::gzip(f, overwrite = TRUE, remove = TRUE)
 }
+

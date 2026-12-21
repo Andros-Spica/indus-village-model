@@ -74,14 +74,23 @@ for (i in seq_along(sobol_parameter_ranges)) {
     sobol_parameter_ranges,
     i
   )
-  
+
   if (
     normalise_parameter_name(param_name) %in%
       integer_parameter_keys
   ) {
-    values <- round(values)
+    bounds <- sobol_parameter_ranges[[i]]
+
+    values <- pmin(
+      bounds[2],
+      bounds[1] +
+        floor(
+          sobol_matrix[, i] *
+            (bounds[2] - bounds[1] + 1)
+        )
+    )
   }
-  
+
   # 2. Assign to the list
   params_list[[param_name]] <- values
 }
@@ -108,7 +117,6 @@ save_experiment <- function(
   version_name,
   suffix
 ) {
-
   experiment_directory <- file.path(
     "experiments",
     paste0(version_name, suffix)

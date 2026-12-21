@@ -208,8 +208,8 @@ classify_survival_density <- function(
     threshold <= 0 & population > 0 ~ "Undefined",
     population <= 0 ~ "Extinction",
     population <= 0.5 * threshold ~ "Persistence\n(low pressure)",
-    population < threshold ~ "Persistence\n(high pressure)",
-    population >= threshold ~ "Overshooting"
+    population <= threshold ~ "Persistence\n(high pressure)",
+    population > threshold ~ "Overshooting"
   )
 }
 
